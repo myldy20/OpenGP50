@@ -118,7 +118,9 @@ class ReadOnlyCommands(TestCase):
             path = Path(temp) / "overlap.bin"
             path.write_bytes(oversized)
             errors = StringIO()
-            with patch.object(flash, "stock"), redirect_stderr(errors), \
+            # Use the real flash command, with no lab lock or USB device on the CI runner.
+            with patch.object(flash.gp50_session, "hardware", side_effect=lambda fn, *_: fn()), \
+                    patch.object(flash, "stock"), redirect_stderr(errors), \
                     patch.object(flash, "endpoints", side_effect=AssertionError("MIDI discovery")):
                 with self.assertRaises(SystemExit) as stopped:
                     flash.main(["flash", str(path), "--stock", "stock.zip"])

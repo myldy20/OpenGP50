@@ -1,0 +1,13 @@
+{
+  "id": "brk50",
+  "name": "BRK50",
+  "version": "0.1.0-lab.1",
+  "author": "BRK50 contributors",
+  "licence": "MIT",
+  "description": "GP-50 only. Open dual-processor lab build. Frost heads, speaker filter, slicer, echo and stereo room. Hardware untested.",
+  "platform": "1.1",
+  "audio": {"sample_rate": 44100, "block": 64},
+  "presets": 4,
+  "usb_audio": false,
+  "bluetooth": false
+}

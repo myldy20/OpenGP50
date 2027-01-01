@@ -795,7 +795,7 @@ commands
   set $a22_high = (*(unsigned int *)0x40010004 & $a22) != 0
   set $a22_output = !(*(unsigned int *)0x40010014 & $a22) && (*(unsigned int *)0x40010018 & $a22)
   set $a22_pull = (*(unsigned int *)0x40010020 & *(unsigned int *)0x40010024 & $a22) != 0
-  printf "RUN settle %d\n", $r0 == 50 && control_output == 0x3f18 && $a22_high && $a22_output && $a22_pull
+  printf "RUN settle %d\n", $r0 == 50 && control_output == 0x3f38 && $a22_high && $a22_output && $a22_pull
   set $pc = $lp
   continue
 end
@@ -826,7 +826,7 @@ continue
 set $a_outputs = *(unsigned int *)0x40010018 & 0x11030080
 set $b_outputs = *(unsigned int *)0x40010048 & 0x60
 set $backlight = (*(unsigned int *)0x400100f4 & 0xf) == 0xa && *(unsigned int *)0x4002f024 == 3999
-printf "BOARD %d\n", $pc == (unsigned int)&usb_midi_init && gp5_stage == 8 && $a_outputs == 0x11030080 && $b_outputs == 0x60 && $backlight && gp50_control_input == 0xffff && control_output == 0x3f9a
+printf "BOARD %d\n", $pc == (unsigned int)&usb_midi_init && gp5_stage == 8 && $a_outputs == 0x11030080 && $b_outputs == 0x60 && $backlight && gp50_control_input == 0xffff && control_output == 0x3fba
 """
     with TemporaryDirectory() as directory:
         path = Path(directory) / "startup.gdb"
@@ -846,7 +846,7 @@ printf "BOARD %d\n", $pc == (unsigned int)&usb_midi_init && gp5_stage == 8 && $a
     )
     column = ["0 1 2a", "1 4 00 00 00 9f", "0 1 2b"]
     expected = [*init, *column, "1 4 00 00 00 7f", "0 1 2c", *(["1 320"] * 128),
-                "0 1 29", *column, "1 4 00 18 00 67", "0 1 2c", *(["1 320"] * 80)]
+                "0 1 29", *column, "1 4 00 00 00 7f", "0 1 2c", *(["1 320"] * 128)]
     if spi != expected:
         raise ValueError("unexpected panel initialization or pixel window")
     delays = [int(line.split()[1]) for line in trace if line.startswith("DELAY ")]

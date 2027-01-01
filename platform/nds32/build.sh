@@ -24,7 +24,15 @@ if [ "${GP50_BOARD:-0}" = 1 ]; then
   CF="$CF -DGP50_BOARD=1"
   LF="-Wl,--mno-ex9"
   BOARD="$APP/board_gp50.c"
-  CF="$CF -DGP5_BUILD_SHA=\"$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)$(git -C "$ROOT" diff --quiet HEAD 2>/dev/null || echo +)\" -DGP5_BUILD_TIME=${SOURCE_DATE_EPOCH:-$(date +%s)}u"
+  if [ -f "$FW/firmware_logo.h" ]; then CF="$CF -DGP50_FIRMWARE_LOGO"; fi
+  # Allow a stable printable label for reproducible lab builds. Other targets retain the Git revision.
+  if [ -n "${GP50_BUILD_TAG:-}" ]; then
+    [[ $GP50_BUILD_TAG =~ ^[A-Za-z0-9._-]{1,13}$ ]] || { echo "invalid GP50_BUILD_TAG" >&2; exit 1; }
+    tag=$GP50_BUILD_TAG
+  else
+    tag="$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)$(git -C "$ROOT" diff --quiet HEAD 2>/dev/null || echo +)"
+  fi
+  CF="$CF -DGP5_BUILD_SHA=\"$tag\" -DGP5_BUILD_TIME=${SOURCE_DATE_EPOCH:-$(date +%s)}u"
 fi
 if [ -n "${GP50_DAC_OFF:-}" ]; then CF="$CF -DGP50_DAC_OFF"; fi        # GP-50 bench build: the control chip's DACs off, as stock
 PROBE=

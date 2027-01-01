@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BRK50 Lab • Проверка звука</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1016;--pan:#151d26;--dim:#a2b1c2;--line:#334251;--fg:#f1f4f6;--accent:#60f0c3;--gold:#ffc878}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,-apple-system,sans-serif}main{max-width:960px;margin:auto;padding:clamp(14px,3vw,32px)}
+header,.bar,.switches,.titleline,.pair,.tabs{display:flex;align-items:center;gap:12px}header,.titleline,.pair{justify-content:space-between}
+h1,h2,p{margin:0}h1{font:bold 31px/1.05 ui-monospace,monospace;letter-spacing:-2px}h1 b{color:var(--accent)}header small,small,.hint,footer{color:var(--dim);font-size:13px}header span,output,h2,.lab{font:600 12px/1.4 ui-monospace,monospace;letter-spacing:1px}header span{color:var(--gold);border:1px solid #775d39;padding:5px 9px;border-radius:6px}
+header{padding:0 0 18px}header h1 small{letter-spacing:1px;font-weight:500}h2{color:var(--accent);font-size:13px;text-transform:uppercase}
+section{background:var(--pan);border:1px solid #253340;border-radius:14px;padding:18px}button,select,.file{background:#222e3a;color:var(--fg);border:1px solid var(--line);font:inherit;border-radius:8px;min-height:43px;padding:9px 14px;cursor:pointer}button,.file{touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button:hover,.file:hover,select:hover{border-color:var(--accent)}button:focus-visible,input:focus-visible,select:focus-visible,.file:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+#play,[aria-pressed=true]{border-color:var(--accent);background:#153d37;color:var(--accent)}#play{color:#08271f;background:var(--accent);font-weight:700;min-width:124px}.file input{width:1px;height:1px;position:absolute;opacity:0}
+.bar{flex-wrap:wrap;gap:8px}.source{margin:14px 0 12px;align-items:center}#name{color:var(--fg);overflow-wrap:anywhere;font-size:14px}canvas{display:block;background:#0c1218;border-radius:7px;width:100%;height:63px;margin:12px 0}#status{font-size:13px;color:var(--gold);min-height:18px}
+.tabs{margin:14px 0;gap:8px;display:grid;grid-template-columns:repeat(4,1fr)}.tabs button{padding:12px;text-align:left;font-weight:650}button small{display:block;font-size:12px;font-weight:450}.tabs b{margin-right:7px;font:12px ui-monospace,monospace;opacity:.78}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}section h2{margin-bottom:12px}.pair{min-height:33px}.pair span{color:#dbe3eb}.pair input{width:45%;min-width:68px;margin-left:auto;accent-color:var(--accent)}output{width:37px;color:var(--accent);text-align:right}select{padding:3px 7px;min-height:34px;width:53%;font-size:14px}.pair+.pair{margin-top:5px}
+#hold{touch-action:none}.switches{margin-top:14px;gap:8px}.switches button{flex:1;font-weight:600}#hold[aria-pressed=true]{color:#442906;background:var(--gold);border-color:var(--gold)}#tip{margin-top:11px;color:var(--dim);min-height:22px;font-size:14px}
+footer{padding:18px 0 4px;line-height:1.55}summary{cursor:pointer;color:var(--fg);margin:10px 0}pre{white-space:pre-wrap;font-size:12px}a{color:var(--accent)}#hint{color:var(--dim)}.titleline b{font-size:16px}#peak{color:var(--accent);white-space:nowrap}
+@media(max-width:680px){header small{font-size:11px}.grid,.tabs{grid-template-columns:1fr 1fr;gap:8px}header span{font-size:10px;letter-spacing:0}.grid{grid-template-columns:1fr}.tabs button{padding:10px}section{padding:13px}.bar button,.file{padding:8px 10px;font-size:14px}#play{min-width:112px}.switches{display:grid;grid-template-columns:1fr 1fr;gap:8px}.switches button{padding:7px;font-size:14px}header h1{font-size:27px}.source{margin:10px 0}}
+</style></head><body>
+<main>
+<a style="display:inline-block;margin-bottom:14px" href="./">← К проверке GP-50</a><header><h1>BRK<b>50</b> <small>LAB / 0.1</small></h1><span>GP-50 · ПРОСЛУШКА</span></header>
+<section>
+<div class="titleline"><b>Источник сигнала</b><span class="lab" id="peak">44,1 кГц</span></div>
+<div class="bar source">
+<button id="play">▶ Слушать</button><label class="file">Открыть DI<input type="file" id="file" accept="audio/*,.wav,.mp3,.aif,.aiff,.flac"></label>
+<button id="sample">Тестовый щипок</button>
+</div>
+<div id="name">Синтетическая струна · короткий щипок с паузой</div>
+<canvas width="890" height="90" id="wave" aria-label="Огибающая входного сигнала и текущая позиция"></canvas>
+<div id="status" role="status">Начни тихо. Cali заметно громче Twin. Файлы остаются на устройстве.</div>
+</section>
+<div class="tabs" id="tabs"></div>
+<div class="grid"><section><h2>01 / Усилитель</h2><div id="amp"></div></section>
+<section><h2>02 / Нарезка и пространство</h2><div id="fx"></div></section></div>
+<div class="switches">
+<button id="on" aria-pressed="true">A · Обработка</button>
+<button id="hold" aria-pressed="false">B · Удерживай</button>
+<button id="tap">Tap tempo</button>
+<button id="wet" aria-pressed="false">Только Wet</button>
+</div>
+<p id="tip"></p>
+<footer>Здесь работает звуковой код BRK50, собранный в WebAssembly. Вход моно, выход стерео. Сравнивай на одной и той же записи. Для стереофайла берётся левый канал, в цикл попадают первые 60 секунд. Эта страница не подключается к педали.<details><summary>О моделях и лицензиях</summary>
+Семь моделей усилителей взяты из <a href="https://github.com/freelender/frost-gp5" target="_blank" rel="noopener">Frost</a> и адаптированы к 44,1 кГц. Кабинеты Open и Stack реализованы фильтрами. Платформа педали — <a href="https://github.com/jopdorp/OpenGP50" target="_blank" rel="noopener">OpenGP50</a>. Аудиодрайвер, уровень на физическом выходе и задержка USB здесь не моделируются.
+<pre>@@LICENCE@@</pre></details></footer></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), rate=44100;
+const wasm=new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(atob('@@WASM@@'),x=>x.charCodeAt(0)))).exports;
+const buf=new Float32Array(wasm.memory.buffer,wasm.area(),192);
+const defaults=[1,0,0,2,43,1,45,52,58,0,120,42,19,48,38,65,64,0,24,54,1];
+const presets=[
+ ['Twin','Чистый + комната',{},'Проверь реакцию Twin на разную силу атаки. Кнопка A переключает обработку и исходный сигнал.'],
+ ['Break','Нарезка в паузах',{3:0,5:0,9:2,10:150,11:78,12:10,13:29},'Сделай паузу в риффе. Если повторов мало, увеличь чувствительность. Кнопка B удерживает фрагмент.'],
+ ['Echo','Эхо + пространство',{3:0,5:0,9:1,10:105,11:48,12:40,13:70,20:0},'Эхо звучит с точкой относительно выбранного деления. Нажми Tap tempo несколько раз в ритм четвертей.'],
+ ['Cali','Плотный перегруз',{3:6,5:2,4:54,12:8,19:44},'Начни с тихого уровня. Сравни два фильтра кабинета и подстрой середину.']];
+let val=defaults.slice(),selected=0,ctx,node,playing=false,lastTap=0,pos=0,peak=0,ticks=0,sound,request=0,envelope=[],playingIntent=0;
+function put(i,v){val[i]=Number(v);wasm.set_param(i,val[i]);let el=$('i'+i);if(el)el.value=val[i];if($('o'+i))$('o'+i).value=val[i]}
+function sync(){for(let [key,id] of [['on',0],['hold',1],['wet',2]])$(key).setAttribute('aria-pressed',String(!!val[id]));$('on').textContent=val[0]?'A · Обработка':val[2]?'A · Тишина':'A · Байпас';$('hold').textContent=val[1]?'B · Держу':'B · Удерживай';$('tip').textContent=val[2]?'Выход для параллельной петли. Только повторы и реверберация. В байпасе выход молчит.':presets[selected][3]}
+function apply(){wasm.reset_audio();val.forEach((v,i)=>put(i,v));sync()}
+function scene(j){selected=j;let route=val[2],level=val[15];val=Object.assign(defaults.slice(),presets[j][2]);val[2]=route;val[15]=level;apply();[...$('tabs').children].forEach((t,i)=>t.setAttribute('aria-pressed',String(i===j)))}
+presets.forEach(([s,n],i)=>{let t=document.createElement('button');t.innerHTML='<b>0'+(i+1)+'</b>'+s+'<small>'+n+'</small>';t.onclick=()=>scene(i);$('tabs').append(t)});
+function add(panel,rows){for(let [i,label,opt,max] of rows){let line=document.createElement('label');line.className='pair';line.innerHTML='<span>'+label+'</span>';let sel=Array.isArray(opt),el=document.createElement(sel?'select':'input');el.id='i'+i;
+if(sel)opt.forEach((name,z)=>el.add(new Option(name,z)));else{el.type='range';el.min=opt||0;el.max=max||100}
+line.appendChild(el);if(!sel){let o=document.createElement('output');o.id='o'+i;line.appendChild(o)}
+el.oninput=()=>put(i,el.value);$(panel).appendChild(line)}}
+add('amp',[[3,'Модель',['Выкл','Delux','Twin','Chime','JC','UK800','Cali','Brown']],[5,'Кабинет',['Выкл','Open','Stack']],[4,'Gain'],[6,'Низ'],[7,'Середина'],[8,'Верх'],[18,'Edge'],[19,'Master'],[15,'Уровень']]);
+add('fx',[[9,'Режим',['Выкл','Echo','Break','Reverse','Half speed']],[20,'Деление',['1/8','1/16','1/32']],[10,'Темп',60,240],[11,'Микс'],[16,'Чувствит.'],[14,'Повторы',0,85],[12,'Комната'],[13,'Затухание']]);
+function trigger(i){put(i,+!val[i]);if(!val[0])put(1,0);sync()}
+$('on').onclick=()=>trigger(0);$('wet').onclick=()=>trigger(2);
+function latch(v){put(1,+!!(v&&val[0]));sync()}
+$('hold').onpointerdown=e=>{e.preventDefault();$('hold').setPointerCapture(e.pointerId);latch(1)};
+for(const e of ['pointerup','lostpointercapture','pointercancel'])$('hold').addEventListener(e,()=>latch(0));
+$('hold').onkeydown=e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();latch(1)}};$('hold').onkeyup=()=>latch(0);
+window.addEventListener('blur',()=>latch(0));
+$('tap').onclick=()=>{const now=performance.now(),d=now-lastTap;if(lastTap&&d>=250&&d<=1000)put(10,Math.round(60000/d));lastTap=now};
+function setSignal(s,name){sound=s;pos=0;peak=0;apply();$('name').textContent=name;envelope=[];let stride=s.length/420;
+for(let i=0;i<420;i++){let a=0;for(let k=Math.floor(i*stride);k<Math.floor((i+1)*stride);k++)a=Math.max(a,Math.abs(s[k]));envelope.push(a)}
+let h=Math.max(.00001,...envelope);envelope=envelope.map(v=>v/h);draw()}
+function testSignal(){request++;let s=new Float32Array(rate*2);for(let i=0;i<rate*.42;i++){let t=i/rate,w=2*Math.PI*110*t;let env=Math.min(1,t*850)*Math.exp(-5*t)*Math.max(0,Math.min(1,(.42-t)*180));s[i]=.14*env*(Math.sin(w)+.53*Math.sin(2.006*w)+.26*Math.sin(3.002*w)+.21*Math.sin(5.03*w)+.14*Math.sin(8.05*w))}setSignal(s,'Синтетическая струна · короткий щипок с паузой')}
+function draw(){let c=$('wave').getContext('2d');c.clearRect(0,0,890,90);let limit=pos/sound.length*420;c.fillStyle='#344759';c.fillRect(25,44,840,2);
+for(let n=0;n<420;n++){let h=Math.max(1,36*envelope[n]);c.fillStyle=n<limit?'#60f0c3':'#53687b';c.fillRect(25+n*2,45-h,1.7,h*2)}
+c.fillStyle='#ffc878';c.fillRect(25+2*limit,5,2.5,80);$('peak').textContent=playing&&peak>0?(20*Math.log10(peak)).toFixed(1)+' dBFS':'44,1 кГц';peak*=.94}
+function audio(){if(ctx)return;ctx=new AudioContext({sampleRate:rate});if(ctx.sampleRate!==rate)throw Error('Нужна частота 44,1 кГц');node=ctx.createScriptProcessor(2048,0,2);
+node.onaudioprocess=e=>{if(!playing)return;let l=e.outputBuffer.getChannelData(0),r=e.outputBuffer.getChannelData(1);for(let k=0;k<l.length;k+=64){for(let i=0;i<64;i++){buf[i]=sound[pos++];if(pos>=sound.length)pos=0}
+wasm.process64();l.set(buf.subarray(64,128),k);r.set(buf.subarray(128),k);
+for(let i=0;i<64;i++)peak=Math.max(peak,Math.abs(l[k+i]),Math.abs(r[k+i]))}ticks++};node.connect(ctx.destination)}
+$('play').onclick=async()=>{try{audio();let n=++playingIntent;
+if(playing){playing=false;await ctx.suspend();$('play').textContent='▶ Слушать';$('status').textContent='Пауза. Повторное нажатие продолжит прослушку.';draw();return}
+await ctx.resume();if(playingIntent!==n)return;playing=true;$('play').textContent='Ⅱ Пауза';$('status').textContent='Воспроизведение по кругу. Перед включением Cali убавь громкость.'}catch(e){$('status').textContent='Не удалось включить звук. Открой скачанный файл в Chrome или Safari. '+e.message}};
+$('file').onchange=async event=>{let f=event.target.files[0];event.target.value='';if(!f)return;let ver=++request;
+try{if(f.size>64000000)throw Error('Выбери файл до 64 МБ.');audio();$('status').textContent='Читаю файл…';let a=await ctx.decodeAudioData(await f.arrayBuffer());if(ver!==request)return;
+let data=a.getChannelData(0).slice(0,rate*60);if(!data.length)throw Error('Пустой файл.');setSignal(data,f.name+' · '+(data.length/rate).toFixed(1)+' с');$('status').textContent=playing?'DI играет по кругу. Убавь громкость перед включением Cali.':'Файл загружен. Нажми «Слушать».'}catch(e){if(ver===request)$('status').textContent='Ошибка чтения. Попробуй WAV. '+e.message}};
+$('sample').onclick=()=>{testSignal();$('status').textContent='Выбран тестовый щипок.'};
+scene(0);testSignal();setInterval(()=>{if(playing)draw()},60);
+</script></body></html>

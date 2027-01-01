@@ -44,7 +44,11 @@ def main():
     codecs.add_argument("--codec-26-ready", type=float, metavar="MS",
                         help="cold boot: 0x26 NACKs for the first MS ms of DSP time (192 MHz, about 2 bytes per instruction)")
     ap.add_argument("--capture", action="store_true", help="the debug capture (0x7F08..0x7F0A, gp50_capture.py)")
+    ap.add_argument("--dma-every", type=int, default=1, metavar="N",
+                    help="signal a block every N DMA polls, not calibrated to real time (default 1)")
     a = ap.parse_args()
+    if a.dma_every < 1:
+        ap.error("--dma-every must be positive")
     image = Path(a.image).read_bytes()
     if (a.codec_nack or a.codec_26_nack or a.codec_26_ready is not None) and not a.gp50_raw:
         ap.error("codec NACK fixtures require --gp50-raw")
@@ -75,7 +79,9 @@ def main():
     def rd(mu, acc, addr, size, val, _):
         if addr == uart + 0x0C: mu.mem_write(addr, struct.pack("<I", min(len(rx), 31) << 4))
         elif addr == uart + 0x00: mu.mem_write(addr, struct.pack("<I", rx.pop(0) if rx else 0))
-        elif addr == ADMA + 0x00: mu.mem_write(addr, struct.pack("<I", 1))
+        elif addr == ADMA + 0x00:
+            rd.polls = (getattr(rd, "polls", 0) + 1) % a.dma_every
+            mu.mem_write(addr, struct.pack("<I", int(rd.polls == 0)))
         elif addr == ADMA + 0x04: mu.mem_write(addr, struct.pack("<I", 0xF))
         elif a.gp50_raw and addr == CODEC_IN:
             cold = a.codec_26_ready is not None and code_bytes[0] / 2 / 192e3 < a.codec_26_ready

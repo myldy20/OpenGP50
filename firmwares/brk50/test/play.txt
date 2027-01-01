@@ -1,0 +1,28 @@
+0.10 shot entry
+0.14 foot
+0.35 shot twin
+0.42 left turn 1
+0.47 middle turn 4
+0.52 right turn 1
+0.58 shot edit
+0.65 save click
+0.8 para click
+1.0 shot break
+1.1 fs2 down
+1.32 shot hold
+1.5 fs2 up
+1.65 drum click
+2.15 drum click
+2.32 shot tapped
+2.48 global click
+2.68 left turn 1
+2.8 shot wet
+2.97 foot
+3.17 shot muted
+3.25 left turn -1
+3.36 para click
+3.55 shot echo
+3.68 para click
+3.86 shot cali
+4.0 para click
+4.18 shot recall
