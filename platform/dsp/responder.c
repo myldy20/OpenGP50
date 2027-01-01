@@ -118,7 +118,12 @@ __attribute__((naked, noreturn)) void reset_handler(void) {
 
 /* Frames run from the 128 KB bank, CRC a nibble at a time: from flash, bit by bit, a status reply took ~60k cycles in the
  * main loop, more than a 32-sample block leaves free, so the next block started late. */
+#if GP50_BOARD
 #define RAM_CODE __attribute__((section(".code_ram"), noinline))
+#else
+/* OpenGP5 1.x reserves only the 2 KiB transmit queue in GP5_LARGE. */
+#define RAM_CODE __attribute__((noinline))
+#endif
 static void audio_run(void);
 #ifdef GP5_LATE_LATCH
 static uint32_t lat_caller, lat_cmd;   /* the late-block latch's view of the main loop (audio.h): the last frame's command */
@@ -324,7 +329,9 @@ static RAM_CODE void lat_dump(const uint8_t *p, uint32_t n) {
     __asm volatile("mrs %0, primask" : "=r"(lat.primask));
     lat.iser0 = REG(0xE000E100u) | REG(0xE000E104u);
     if (from == 0xFFFFFFFFu) lat.hwm = lat.lag_max = lat.lag_hwm = lat.pump_hwm = 0;   /* [all ones]: the worst marks again */
+#if defined(AUDIO_SPI1) && defined(GP5_LINK_PIPELINED)
     if (from == 0xFFFFFFFDu) link_in_place ^= 3u;
+#endif
 #if GP5_AUDIO_IRQ
     if (from == 0xFFFFFFFFu) lat.irq[2] = lat.irq[3] = lat.irq[5] = 0;
     lat.irq[7] = stack_used();

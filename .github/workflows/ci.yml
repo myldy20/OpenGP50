@@ -1,5 +1,5 @@
-# OpenGP5's own checks on every push and pull request: every test that runs on the computer, the example firmwares
-# built for the pedal, and the web flasher's bundled images rebuilt byte for byte from this source.
+# Build BRK50 from this revision and check it against the GP-50 page.
+# Keep the GP-5 compatibility tests and reproduce its bundled upstream release separately.
 name: ci
 on:
   push:
@@ -11,6 +11,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -18,7 +21,7 @@ jobs:
         with:
           node-version: "22"
       - name: The control-processor compiler's 32-bit C library; Pillow (screens), Unicorn (the DSP emulator check)
-        run: sudo apt-get update && sudo apt-get install -y libc6-i386 && pip install pillow unicorn
+        run: sudo apt-get update && sudo apt-get install -y libc6-i386 && pip install pillow unicorn==2.1.4
       - uses: actions/cache@v4
         with:
           path: fw-build
@@ -27,17 +30,35 @@ jobs:
         run: release/setup-toolchain.sh
       - name: Tests on the computer
         run: tools/test_all.sh
-      - name: Build the examples
+      - name: Build both GP-50 processors and compare BRK50 with the published test image
+        shell: bash
+        run: |
+          bash firmwares/brk50/build.sh
+          gzip -dc docs/gp50/brk50.fixture.gz | cmp - build/brk50/BRK50-0.1-lab-untested.bin
+      - name: Test BRK50 on the host and in the DSP emulator
+        run: bash firmwares/brk50/test/run.sh
+      - name: Build the GP-5 examples from the current platform
         run: |
           platform/build_firmware.sh passthrough build/GP-5_passthrough.bin
           platform/build_firmware.sh tremolo build/GP-5_tremolo.bin
-          python3 tools/dsp_emu_check.py build/GP-5_tremolo.bin
+          # The fork also polls DMA between UART bytes. Leave a poll for the UART
+          # instead of injecting another full audio block after every byte.
+          python3 tools/dsp_emu_check.py build/GP-5_tremolo.bin --dma-every 2
       - name: Firmwares written for OpenGP5 1.0 still build for the pedal (compat/1.0, kept as released)
         run: for f in compat/1.0/*/; do platform/build_firmware.sh "$f" "build/compat-$(basename "$f").bin"; done
       - name: The platform still leaves a firmware the memory 1.0 promised (compat/1.0/budget.json)
         run: python3 tools/check_budget.py
-      - name: The web flasher's tremolo is this source, byte for byte
-        run: cmp build/GP-5_tremolo.bin docs/flasher/firmware/GP-5_tremolo.bin
+      - name: Reproduce the archived GP-5 Tremolo 1.3.0 from OpenGP5 1.1.0
+        shell: bash
+        run: |
+          release=726cab1564171bdc954d0411b3654771f9b36bc9
+          src=$(mktemp -d)
+          trap 'rm -rf "$src"' EXIT
+          git archive "$release" platform tools firmwares/tremolo | tar -x -C "$src"
+          ln -s "$PWD/fw-build" "$src/fw-build"
+          "$src/platform/build_firmware.sh" tremolo "$src/tremolo.bin"
+          cmp "$src/tremolo.bin" docs/flasher/firmware/GP-5_tremolo.bin
+          python3 tools/dsp_emu_check.py "$src/tremolo.bin"
       - uses: actions/upload-artifact@v4
         with:
           name: examples

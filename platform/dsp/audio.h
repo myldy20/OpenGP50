@@ -424,6 +424,9 @@ __attribute__((unused)) static const int32_t *gp5_link_head(uint32_t at, uint32_
     return 0;
 }
 #else
+/* The ordinary link always receives at RAW_RX. Keep a stable copy in LINK_IN
+ * while DMA fills the next block, including when the sync word is aligned. */
+static const uint32_t rx_at = RAW_RX;
 __attribute__((unused)) static const int32_t *gp5_link_in(void) { return (const int32_t *)LINK_IN; }
 #endif
 #ifdef GP5_LINK_EARLY
@@ -443,7 +446,9 @@ static void spi1_take(void) {                             /* before fw_process()
     const volatile uint8_t *r = (const volatile uint8_t *)rx_at;
     volatile uint8_t *d = (volatile uint8_t *)LINK_IN;
     uint32_t o;
+#ifdef GP5_LINK_PIPELINED
     link_in = LINK_IN;
+#endif
     for (o = 0; o <= LINK_PAD; o++)
         if (r[o] == (uint8_t)LINK_SYNC_N && r[o + 1] == (uint8_t)(LINK_SYNC_N >> 8) &&
             r[o + 2] == (uint8_t)(LINK_SYNC_N >> 16) && r[o + 3] == (uint8_t)(LINK_SYNC_N >> 24)) break;
@@ -454,8 +459,12 @@ static void spi1_take(void) {                             /* before fw_process()
     }
     link_lag = o;
     if (!link_up && ++link_clean >= 64u) link_up = ST[13];
+#ifdef GP5_LINK_PIPELINED
     rx_at = RAW_RX + ((0u - o) & link_in_place);
     if (!((uint32_t)(r + o) & 3u)) link_in = (uint32_t)(r + o + 4u);
+#else
+    if (!(o & 3u)) for (uint32_t i = 0; i < LINK_T; i++) REG(LINK_IN + 4u * i) = REG(RAW_RX + o + 4u + 4u * i);
+#endif
     else for (uint32_t i = 0; i < LINK_T * 4u; i++) d[i] = r[o + 4u + i];
 }
 /* Before a hand-over (0x7F05): SPI-1 back to the state of a firmware without the link (control 0x21000, as measured)
