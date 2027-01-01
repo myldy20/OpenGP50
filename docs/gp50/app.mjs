@@ -31,6 +31,9 @@ async function loadFile(file) {
     if (file) {
       if (file.size>MAX_FILE) throw new Error('Файл больше 8 МиБ.');
       bytes=new Uint8Array(await file.arrayBuffer());
+    } else if ($('embedded-example')) {
+      const fixture=Uint8Array.from(atob($('embedded-example').textContent),c=>c.charCodeAt(0));
+      bytes=await inflate(fixture,'gzip',105036);
     } else {
       const response=await fetch('./brk50.fixture.gz');
       if (!response.ok) throw new Error('Пример не загрузился. Обновите страницу.');

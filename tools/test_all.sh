@@ -36,6 +36,13 @@ run "tremolo screens"                 firmwares/tremolo/test/screen.sh
 run "1.0 firmwares still build and run" tools/test_compat.sh
 FL=$( [ -d docs/flasher/test ] && echo docs/flasher || echo web/flasher )
 if command -v node >/dev/null; then run "web flasher" sh -c "cd $FL && node --test test/flasher.test.mjs test/catalog.test.mjs"; else echo "skip web flasher (no node)"; fi
+run "GP-50 portable page is current" python3 tools/gp50_portable.py --check
+if command -v node >/dev/null && node -e 'process.exit(+process.versions.node.split(".")[0] < 22 ? 1 : 0)'; then
+  run "GP-50 packet simulation and MIDI status" node --test tools/test_gp50_page.mjs
+  run "BRK50 WebAssembly" node firmwares/brk50/test/web.mjs
+else
+  echo "skip GP-50 browser tests (need Node 22+)"
+fi
 RM=$( [ -d docs/remote/test ] && echo docs/remote || echo web/remote )
 if command -v node >/dev/null; then run "phone remote (Bluetooth)" sh -c "cd $RM && node --test test/blemidi.test.mjs test/link.test.mjs"; fi   # (file names: Node 22 runs "test/" as one file)
 [ $fails = 0 ] && echo "ALL OK" || echo "$fails FAILED"
