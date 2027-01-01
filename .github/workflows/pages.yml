@@ -1,75 +1,64 @@
-# The website, built from site/ (Hugo + Docsy), docs/platform/, the web flasher (docs/flasher/) and the catalog's
-# index (docs/catalog.json), on every push that changes them. It goes to two places:
-#  - https://opengp5.github.io/ : the whole site. GitHub serves that address only from the repository
-#    OpenGP5/opengp5.github.io, so the built site is pushed there (its Pages: Deploy from a branch, main, / (root)).
-#    Needs the secret SITE_DEPLOY_KEY here: the private half of a deploy key with write access on that repository.
-#  - https://opengp5.github.io/OpenGP5/ (this repository's Pages, Source: GitHub Actions): what released Launchpads
-#    and catalog entries download (catalog.json, the web flasher and its images, assets) as they are, and a page
-#    that sends readers on for everything else (site/legacy.py).
-name: pages
+# Fork-local static site. A branch-based Pages configuration uses index.html or docs/index.html directly.
+name: GP-50 Pages
 on:
   push:
     branches: [main]
-    paths: [site/**, docs/**, CHANGELOG.md, BETA-TESTING.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md, .github/workflows/pages.yml]
+    paths:
+      - 'docs/gp50/**'
+      - 'docs/index.html'
+      - 'index.html'
+      - 'tools/test_gp50_page.mjs'
+      - '.github/workflows/pages.yml'
   workflow_dispatch:
 permissions:
   contents: read
-  pages: write
-  id-token: write
 concurrency:
-  group: pages
+  group: gp50-pages
   cancel-in-progress: false
-env:
-  HUGO_VERSION: 0.170.1
-  DART_SASS_VERSION: 1.106.1   # Docsy's tested version; the npm sass-embedded wrapper doesn't work with Hugo on Linux
 jobs:
-  build:
+  check:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      mode: ${{ steps.source.outputs.mode }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: site/package-lock.json
-      - name: Hugo (extended)
+      - name: Check the offline transport and audio fixture
         run: |
-          curl -sSLo hugo.deb "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_extended_${HUGO_VERSION}_linux-amd64.deb"
-          sudo dpkg -i hugo.deb && hugo version
-      - name: Dart Sass
-        run: |
-          curl -sSL "https://github.com/sass/dart-sass/releases/download/${DART_SASS_VERSION}/dart-sass-${DART_SASS_VERSION}-linux-x64.tar.gz" | tar -xz -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/dart-sass" >> "$GITHUB_PATH"
-      - name: Build
-        working-directory: site
-        run: |
-          npm ci --no-audit --no-fund
-          hugo --gc --minify
-      - name: Every link on the site
-        run: python3 site/check_links.py site/public /
-      - name: The old address
-        run: python3 site/legacy.py site/public site/legacy
-      - name: The site, to opengp5.github.io
+          node --test tools/test_gp50_page.mjs
+          node firmwares/brk50/test/web.mjs
+      - id: source
+        name: Respect the Pages source configured on this fork
         env:
-          SITE_DEPLOY_KEY: ${{ secrets.SITE_DEPLOY_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          # without it, stop here: the old address keeps what it has rather than sending readers to an empty site
-          if [ -z "$SITE_DEPLOY_KEY" ]; then echo "::error::The secret SITE_DEPLOY_KEY isn't set (see the top of this file)"; exit 1; fi
-          install -m 600 /dev/null "$RUNNER_TEMP/key" && printf '%s\n' "$SITE_DEPLOY_KEY" > "$RUNNER_TEMP/key"
-          export GIT_SSH_COMMAND="ssh -o IdentityFile=$RUNNER_TEMP/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-          cd site/public && touch .nojekyll
-          git init -q -b main && git add -A
-          git -c user.name=OpenGP5 -c user.email=noreply@opengp5.invalid commit -q -m "Site from OpenGP5 ${GITHUB_SHA::7}"
-          git push -q --force git@github.com:OpenGP5/opengp5.github.io.git main
-      - uses: actions/upload-pages-artifact@v3
+          mode=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type)
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+      - if: steps.source.outputs.mode == 'workflow'
+        run: |
+          mkdir -p build/site
+          cp -R docs/index.html docs/gp50 build/site/
+      - if: steps.source.outputs.mode == 'workflow'
+        uses: actions/upload-pages-artifact@v3
         with:
-          path: site/legacy
+          path: build/site
   deploy:
-    needs: build
+    needs: check
+    if: needs.check.outputs.mode == 'workflow' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.publish.outputs.page_url }}
     steps:
-      - id: deployment
+      - id: publish
         uses: actions/deploy-pages@v4
