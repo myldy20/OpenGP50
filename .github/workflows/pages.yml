@@ -8,6 +8,8 @@ on:
       - 'docs/index.html'
       - 'index.html'
       - 'tools/test_gp50_page.mjs'
+      - 'tools/gp50_portable.py'
+      - 'OpenGP50.html'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 permissions:
@@ -32,6 +34,7 @@ jobs:
           node-version: 22
       - name: Check the offline transport and audio fixture
         run: |
+          python3 tools/gp50_portable.py --check
           node --test tools/test_gp50_page.mjs
           node firmwares/brk50/test/web.mjs
       - id: source
@@ -39,12 +42,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mode=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type)
+          site=$(gh api "repos/$GITHUB_REPOSITORY/pages")
+          mode=$(jq -r .build_type <<< "$site")
+          jq -r '"Pages source: \(.build_type), URL: \(.html_url), path: \(.source.path // "/")"' <<< "$site"
+          case "$mode" in workflow|legacy) ;; *) echo "::error::Unexpected GitHub Pages source"; exit 1;; esac
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
       - if: steps.source.outputs.mode == 'workflow'
         run: |
           mkdir -p build/site
-          cp -R docs/index.html docs/gp50 build/site/
+          cp -R docs/index.html docs/gp50 OpenGP50.html build/site/
       - if: steps.source.outputs.mode == 'workflow'
         uses: actions/upload-pages-artifact@v3
         with:
