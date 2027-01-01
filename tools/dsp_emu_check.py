@@ -38,6 +38,8 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument("image")
     ap.add_argument("--set", action="append", default=[], metavar="ID=VALUE")
     ap.add_argument("--gp50-raw", action="store_true", help="read a raw GP-50 DSP section")
+    ap.add_argument("--gp5-usb-link", action="store_true",
+                    help="test the GP-5 passthrough's ordinary 64-word SPI receive buffer")
     codecs = ap.add_mutually_exclusive_group()
     codecs.add_argument("--codec-nack", action="store_true", help="simulate both GP-50 codecs missing")
     codecs.add_argument("--codec-26-nack", action="store_true", help="simulate NACKs from GP-50 wire address 0x26")
@@ -49,6 +51,8 @@ def main():
     a = ap.parse_args()
     if a.dma_every < 1:
         ap.error("--dma-every must be positive")
+    if a.gp5_usb_link and a.gp50_raw:
+        ap.error("--gp5-usb-link needs the GP-5 passthrough example")
     image = Path(a.image).read_bytes()
     if (a.codec_nack or a.codec_26_nack or a.codec_26_ready is not None) and not a.gp50_raw:
         ap.error("codec NACK fixtures require --gp50-raw")
@@ -191,6 +195,24 @@ def main():
         got = capture(src, 256, 0)
         check("plays the uploaded source and captures the output", got is not None and max(map(abs, got)) > 1000,
               f"peak {max(map(abs, got))}" if got else "no capture")
+    if a.gp5_usb_link:
+        # Simulate SPI RX after startup, including all allowed byte offsets (audio.h).
+        # An aligned frame must also reach LINK_IN before the next DMA transfer.
+        raw_rx, link_in, dma_dest = 0x1001E800, 0x1001EA40, 0x4002010C
+        data = bytes((17 * i + 3) & 255 for i in range(64 * 4))
+        frame = struct.pack("<I", 0xC0DE5A71) + data
+        missed = []
+        for offset in range(33):
+            mu.mem_write(raw_rx, bytes(offset) + frame + bytes(32 - offset))
+            before = st(13)
+            run(100000)
+            if st(13) == before or reg(dma_dest) != raw_rx or mu.mem_read(link_in, len(data)) != data:
+                missed.append(offset)
+        check("SPI copies every aligned and unaligned frame", not missed, f"failed offsets {missed}" if missed else "")
+        mu.mem_write(raw_rx, bytes(len(frame) + 32))
+        before = st(13)
+        run(100000)
+        check("SPI clears stale audio on missing sync", st(13) != before and mu.mem_read(link_in, len(data)) == bytes(len(data)))
     check("still no fault", st(3) == 0 and st(8) == 0, hex(st(3)) if st(3) else "")
     print("ALL OK" if ok else "FAILED")
     return 0 if ok else 1

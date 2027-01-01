@@ -27,6 +27,7 @@ jobs:
           path: fw-build
           key: toolchain-${{ runner.os }}-${{ hashFiles('release/setup-toolchain.sh') }}
       - name: Compilers (pinned, checksum-checked)
+        timeout-minutes: 10
         run: release/setup-toolchain.sh
       - name: Tests on the computer
         run: tools/test_all.sh
@@ -43,6 +44,7 @@ jobs:
           platform/build_firmware.sh tremolo build/GP-5_tremolo.bin
           # The fork also polls DMA between UART bytes. Leave a poll for the UART
           # instead of injecting another full audio block after every byte.
+          python3 tools/dsp_emu_check.py build/GP-5_passthrough.bin --dma-every 2 --gp5-usb-link
           python3 tools/dsp_emu_check.py build/GP-5_tremolo.bin --dma-every 2
       - name: Firmwares written for OpenGP5 1.0 still build for the pedal (compat/1.0, kept as released)
         run: for f in compat/1.0/*/; do platform/build_firmware.sh "$f" "build/compat-$(basename "$f").bin"; done

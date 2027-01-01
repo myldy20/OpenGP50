@@ -11,7 +11,8 @@ cd "$(dirname "$0")/.."
 sha() { (command -v sha256sum >/dev/null && sha256sum "$1" || shasum -a 256 "$1") | cut -d' ' -f1; }
 fetch() {   # url file sha256
   echo "downloading $1"
-  curl -fL --retry 3 -sS -o "$2" "$1"
+  # Give retries a chance when a mirror accepts a connection but stops sending data.
+  curl -fL --connect-timeout 20 --speed-limit 1024 --speed-time 45 --retry 3 -sS -o "$2" "$1"
   got=$(sha "$2"); [ "$got" = "$3" ] || { echo "checksum mismatch for $2: $got"; rm -f "$2"; exit 1; }
 }
 
