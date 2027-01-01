@@ -14,6 +14,7 @@
 
 uint32_t gp5_test_cycles;
 volatile uint8_t dsp_ctl_direct_off;                 /* dsp_ctl.c */
+volatile uint32_t dsp_ctl_play_cut;                   /* dsp_ctl.c, playback attenuation in Q16 */
 #define RESAMPLE_DB 70.0
 #define CYC(t) ((uint32_t)(uint64_t)((t) * GP5_CTL_MHZ * 1e6))   /* the cycle counter at time t (it wraps, as on the pedal) */
 
@@ -50,6 +51,9 @@ int main(int argc, char **argv)
     uint32_t under_settled = 0;
 
     usb_audio_configured();
+    gp5_usb_audio_set_play_level(0.0f); if (dsp_ctl_play_cut != 65536u) fails++;
+    gp5_usb_audio_set_play_level(0.5f); if (dsp_ctl_play_cut != 32768u) fails++;
+    gp5_usb_audio_set_play_level(1.0f); if (dsp_ctl_play_cut) fails++;
     /* the pedal's own sound: left out only while the computer plays, and only when switched off */
     usb_audio_poll(); if (dsp_ctl_direct_off || !gp5_usb_audio_direct()) fails++;
     gp5_usb_audio_set_direct(0); usb_audio_poll(); if (dsp_ctl_direct_off || gp5_usb_audio_direct()) fails++;

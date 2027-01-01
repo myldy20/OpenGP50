@@ -1,0 +1,139 @@
+import {inspect, LAB, V110, MAX_FILE, inflate} from './container.mjs';
+import {probe, rehearse} from './protocol.mjs';
+
+const $ = id => document.getElementById(id);
+const fmt = n => n.toLocaleString('ru-RU');
+const hex = n => n.toString(16).padStart(4,'0').toUpperCase();
+let current, generation=0, running=false;
+const report={version:1, hardwareWrite:false};
+
+function message(id,text,style='') {
+  $(id).textContent=text;
+  $(id).className=style;
+}
+function updateSave() {
+  $('save').disabled = !(report.file || report.usb) || running;
+}
+
+async function loadFile(file) {
+  const version=++generation;
+  current=null;
+  delete report.file;
+  delete report.simulation;
+  updateSave();
+  $('details').hidden=true;
+  $('drop').classList.toggle('compact', true);
+  $('file-label').textContent = file ? file.name : 'BRK50 · пример из проекта';
+  message('feedback','Проверка файла…');
+  message('stream','');
+  try {
+    let bytes;
+    if (file) {
+      if (file.size>MAX_FILE) throw new Error('Файл больше 8 МиБ.');
+      bytes=new Uint8Array(await file.arrayBuffer());
+    } else {
+      const response=await fetch('./brk50.fixture.gz');
+      if (!response.ok) throw new Error('Пример не загрузился. Обновите страницу.');
+      const data=new Uint8Array(await response.arrayBuffer());
+      // Some static site hosts apply Content-Encoding: gzip to .gz resources.
+      bytes=data[0]===0x1f ? await inflate(data,'gzip',105036) : data;
+    }
+    const image=await inspect(bytes);
+    if (!file && image.hash!==LAB) throw new Error('Файл примера не совпадает со сборкой BRK50.');
+    if (generation!==version) return;
+    current=image;
+    const {name,compressed,hash,size,bytes:binBytes,sections}=image;
+    report.file={name,compressed,sha256:hash,uncompressedPayload:size,binBytes,
+      sections:sections.map(({id,title,address,crc,len})=>({id,title,address,crc16:hex(crc),bytes:len}))};
+    $('sections').replaceChildren();
+    for (const {title,len,crc} of sections) {
+      const row=$('sections').insertRow();
+      for(const cell of [title,fmt(len),hex(crc)]) row.insertCell().textContent=cell;
+    }
+    message('feedback','Совпали SHA-256 файла и CRC всех секций.','good');
+    $('image').textContent=name;
+    $('sha').textContent=hash;
+    $('format').textContent=compressed?'HTFW · LZO':'HTFW';
+    $('note').textContent=hash===V110
+      ? 'В 1.1.0 изменились размер DSP и состав данных. Сценарий восстановления 1.0.5 к ней не подходит.'
+      : hash===LAB ? 'Лабораторная сборка. Можно сверить пакетную передачу с эталоном без подключения педали.'
+      : 'Симуляция восстановления 1.0.5 охватывает только программы DSP и контроллера. Три секции данных остаются без изменений.';
+    $('simulate').hidden=hash===V110;
+    $('simulate').disabled=false;
+    $('details').hidden=false;
+  } catch (err) {
+    if (generation!==version) return;
+    current=null;
+    report.file={error:err.message};
+    message('feedback',err.message,'error');
+  }
+  updateSave();
+}
+$('choose').onclick=()=>$('file').click();
+$('file').onchange=e=>{
+  const file=e.target.files[0]; e.target.value='';
+  if (file) loadFile(file);
+};
+$('sample').onclick=()=>loadFile(null);
+for (const type of ['dragover','drop']) window.addEventListener(type,e=>e.preventDefault());
+for (const type of ['dragover','dragleave','drop']) $('drop').addEventListener(type,e=>{
+  e.preventDefault();
+  $('drop').classList.toggle('drag',type==='dragover');
+  if (type==='drop' && e.dataTransfer.files.length===1) loadFile(e.dataTransfer.files[0]);
+  else if(type==='drop') {
+    ++generation; current=null; delete report.file; delete report.simulation;
+    $('details').hidden=true; $('file-label').textContent='Перетащите файл сюда';
+    $('drop').classList.remove('compact');
+    message('feedback','Выберите один файл.','error'); updateSave();
+  }
+});
+$('simulate').onclick=async()=>{
+  const image=current;
+  if (!image) return;
+  $('simulate').disabled=true;
+  message('stream','Сравнение пакетов…');
+  try {
+    const result=await rehearse(image);
+    if (current!==image) return;
+    report.simulation=result;
+    message('stream','Совпадение с эталоном — '+fmt(result.frames)+' из '+fmt(result.frames)+'. В педаль отправлено 0 байт.','good');
+  } catch(err) {
+    if (current===image) message('stream',err.message,'error');
+  } finally {
+    if (current===image) $('simulate').disabled=false;
+  }
+};
+
+$('probe').onclick=async()=>{
+  if (running) return;
+  running=true; updateSave();
+  $('probe').disabled=true;
+  $('usb-state').textContent='ПРОВЕРКА';
+  message('usb','Разрешите доступ к MIDI и SysEx, если браузер спросит.');
+  try {
+    if (!navigator.requestMIDIAccess) throw new Error('Web MIDI недоступен. Откройте сайт по HTTPS в Chrome или Edge на компьютере.');
+    const access=await navigator.requestMIDIAccess({sysex:true});
+    const {mode}=await probe(access);
+    report.usb={mode,time:new Date().toISOString()};
+    $('usb-state').textContent={stock:'VALETON',loader:'ЗАГРУЗЧИК','open-port':'OPEN FW'}[mode];
+    message('usb',{
+      stock:'Получен ответ штатной программы. Версию прошивки проверьте на самой педали.',
+      loader:'Ответил загрузчик GP-50. Команды обновления не отправлялись.',
+      'open-port':'Обнаружен порт Open FW. Запрос не отправлялся, чтобы не подтверждать пробный запуск.'
+    }[mode],'good');
+  } catch(err) {
+    const reason=['SecurityError','NotAllowedError'].includes(err.name) ? 'Нет разрешения MIDI с SysEx. Проверьте настройки сайта в браузере.' : err.message;
+    report.usb={error:reason,time:new Date().toISOString()};
+    $('usb-state').textContent='НЕТ СВЯЗИ';
+    message('usb',reason,'error');
+  } finally {
+    running=false;
+    $('probe').disabled=false; updateSave();
+  }
+};
+$('save').onclick=()=>{
+  const a=document.createElement('a');
+  const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)+'\n'],{type:'application/json'}));
+  a.href=url; a.download='OpenGP50-report.json'; a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),10000);
+};

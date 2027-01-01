@@ -1,3 +1,27 @@
+# OpenGP50 · BRK50
+
+**[Проверка GP-50 и прослушка BRK50](https://myldy20.github.io/OpenGP50/)** · [Исходники и управление](firmwares/brk50/) · [Сборка и тесты](firmwares/brk50/BUILD.md) · [Как работает проверка](docs/platform/gp50-page.md)
+
+Здесь разрабатывается BRK50 для Valeton GP-50 на базе [jopdorp/OpenGP50](https://github.com/jopdorp/OpenGP50). Внутри семь моделей усилителей из [Frost](https://github.com/freelender/frost-gp5), автоматическая нарезка в паузах, дилей и стереореверберация. Ветка для работы — `main`.
+
+> [!WARNING]
+> BRK50 0.1.0-lab.1 проверена только в эмуляторах. Веб-страница проверяет образы и USB MIDI, но не записывает прошивку. Файл для GP-5 с этой педалью несовместим. Утилиты и ссылки из исходного проекта ниже относятся в основном к GP-5.
+
+### Без подключения педали
+
+1. На странице выберите **Пример BRK50** или откройте оригинальный ZIP/BIN Valeton 1.0.5 либо 1.1.0.
+2. Проверьте список секций. Для BRK50 и 1.0.5 доступно сравнение последовательности пакетов с эталоном. Сжатая 1.1.0 проверяется отдельно.
+3. В разделе **Звук BRK50** запустите тестовый щипок или выберите сухую запись гитары. Перед включением Cali убавьте громкость.
+
+### Первое подключение
+
+Оставьте педаль в обычном режиме, закройте Valeton Suite. В настольном Chrome или Edge нажмите **Проверить подключение** и разрешите MIDI с SysEx. Сохраните отчёт JSON. Версию на экране педали запишите отдельно. Эта проверка не переводит устройство в загрузчик.
+
+---
+
+<details>
+<summary>Upstream OpenGP50 and OpenGP5 README (English)</summary>
+
 <p align="center">
   <img src="docs/assets/opengp5-banner.webp" alt="The OpenGP5 banner, from the project OpenGP50 was forked from" width="100%">
 </p>
@@ -13,11 +37,11 @@
 
 **OpenGP50** replaces the pedal's software on both of its processors with code written from scratch, and gives you
 a small framework for writing your own: your sound, your screen, your controls, flashed over USB. Nothing in it
-comes from Valeton or the chip vendor, and you can always go back to Valeton's firmware.
+comes from Valeton or the chip vendor, and hardware recovery on a GP-50 must be verified separately.
 
 OpenGP50 began as a fork of [OpenGP5](https://github.com/OpenGP5/OpenGP5), open firmware for the GP-5, and now goes
 its own way. Thanks to the OpenGP5 authors: the platform, the GP-5 build and most of this page are theirs. The links
-to opengp5.github.io below are their documentation and tools, written for the GP-5. This project has no releases of
+to opengp5.github.io below are their documentation and tools, written for the GP-5. The upstream fork has no releases of
 its own yet, and is not affiliated with or endorsed by Valeton.
 
 ## GP-50
@@ -213,3 +237,5 @@ MIT (`LICENSE`). Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.m
 
 Not affiliated with or endorsed by Valeton. "Valeton", "GP-50" and "GP-5" are Valeton's trademarks, used only to say
 which pedals this runs on.
+
+</details>

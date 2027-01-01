@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 166">
+<defs>
+ <linearGradient id="body" x2="0" y2="1"><stop stop-color="#475568"/><stop offset="1" stop-color="#2c3542"/></linearGradient>
+ <linearGradient id="ring"><stop stop-color="#a9b7c1"/><stop offset=".4" stop-color="#edf3fd"/><stop offset=".6" stop-color="#8695a3"/><stop offset="1" stop-color="#d3dee6"/></linearGradient>
+ <g id="knob"><circle r="14" cy="1" fill="#141a21"/><circle r="12" fill="#25313d" stroke="#637485"/><circle r="9.5" fill="#12191f"/><path d="M0 -5v-6" stroke="#e5f2f7" stroke-width="2" stroke-linecap="round"/></g>
+ <g id="foot"><circle cy="2" r="18" fill="#151c24"/><circle r="17" stroke="#7dffdb" fill="#1b252d" stroke-width="2"/><circle r="13" fill="url(#ring)"/><circle r="9" fill="#8796a4" stroke="#536171"/><circle r="7" fill="url(#ring)"/></g>
+</defs>
+<rect x="16" y="11" width="228" height="151" rx="13" fill="#0a1016"/>
+<rect x="16" y="5" width="228" height="150" rx="12" fill="url(#body)" stroke="#8997ab"/>
+<rect x="22" y="10" width="216" height="140" rx="9" fill="none" stroke="#a3b9c8" stroke-opacity=".22"/>
+<path d="M28 89h204" stroke="#abbfce" opacity=".25"/>
+<rect x="40" y="24" rx="4" width="78" height="54" fill="#10151d" stroke="#6b7b89"/>
+<g font-family="monospace" font-weight="700" text-anchor="middle"><text x="79" y="50" font-size="19" fill="#82f7d3">GP-50</text>
+<path d="M48 62h12l3 -3 3 6 4-10 5 14 5-12 4 7 4-2h22" fill="none" stroke="#83f7d3" stroke-width="1.3"/>
+<text x="130" y="120" font-size="11" fill="#ced9e6">BRK50</text>
+<text x="130" y="132" font-size="7" letter-spacing="2" fill="#a9b9c6">LAB</text></g>
+<g fill="#0f161c" stroke="#637485"><rect x="142" y="24" width="13" height="8" rx="2"/><rect x="164" y="24" width="13" height="8" rx="2"/><rect x="186" y="24" width="13" height="8" rx="2"/><rect x="208" y="24" width="13" height="8" rx="2"/></g>
+<use href="#knob" transform="translate(144 59) rotate(-35)"/><use href="#knob" transform="translate(181 59) rotate(13)"/><use href="#knob" transform="translate(218 59) rotate(48)"/>
+<use href="#foot" x="65" y="119"/><use href="#foot" x="195" y="119"/>
+</svg>

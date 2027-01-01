@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0c1116">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; img-src 'self' data:">
+<title>OpenGP50 · Проверка прошивки Valeton GP-50</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.mjs"></script>
+</head>
+<body>
+<header><nav>
+  <a href="./" class="logo"><svg viewBox="0 0 36 28" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" aria-hidden="true"><path d="M3 12v5m7-11v16m7-19v22m7-19v16m7-10v5"/></svg>OpenGP<span>50</span></a>
+  <a class="link" href="lab.html">Звук BRK50</a>
+  <a class="link" href="https://github.com/myldy20/OpenGP50">GitHub <svg class="ext" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M3 2h7v7"/></svg></a>
+</nav></header>
+<main>
+  <section class="intro"><div class="eyebrow"><span class="led"></span> VALETON GP-50 <span class="sep">/</span> LAB 01</div>
+    <h1>Проверка прошивки</h1>
+    <p>Проверьте файл и связь с педалью. Все данные остаются в браузере.</p>
+  </section>
+  <noscript>Для проверки нужен JavaScript.</noscript>
+  <div class="columns">
+    <div class="left">
+    <section class="box">
+      <div class="title"><h2>Файл прошивки</h2><span class="tag">BIN / ZIP</span></div>
+      <div id="drop">
+        <svg class="upload" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 30v7a4 4 0 0 0 4 4h24a4 4 0 0 0 4-4v-7M24 31V6m-9 9 9-9 9 9"/>
+        </svg>
+        <strong id="file-label">Перетащите файл сюда</strong>
+        <p>Valeton 1.0.5, 1.1.0 или BRK50 · до 8 МиБ</p>
+        <div class="buttons">
+          <input type="file" id="file" accept=".zip,.bin" hidden>
+          <button class="primary" id="choose">Выбрать файл</button>
+          <button id="sample">Пример BRK50</button>
+        </div>
+      </div>
+      <div id="feedback" role="status" aria-live="polite"></div>
+      <div id="details" hidden>
+        <div class="title"><h3 id="image"></h3><span id="format" class="tag"></span></div>
+        <table><thead><tr><th>Секция</th><th>Байт</th><th>CRC-16</th></tr></thead><tbody id="sections"></tbody></table>
+        <details><summary>Контрольная сумма BIN</summary><code id="sha"></code></details>
+        <p id="note"></p>
+        <button id="simulate">Проверить пакеты без педали</button>
+        <div id="stream" role="status"></div>
+      </div>
+    </section>
+    <aside class="help"><span class="lock" aria-hidden="true"></span><div><strong>Запись на педаль отключена</strong><p>Восстановление на реальной GP-50 ещё не проверено. Симуляция сравнивает пакеты в памяти и ничего не отправляет.</p></div></aside>
+    </div>
+    <div class="right">
+    <section class="box">
+      <div class="title"><h2>Педаль</h2><span class="tag" id="usb-state">USB MIDI</span></div>
+      <div class="device"><img alt="Схематичное изображение педали GP-50" src="pedal.svg" width="238" height="146"></div>
+      <p id="usb" role="status">Подключите одну GP-50 по USB. Разрешите MIDI и SysEx в Chrome или Edge на компьютере.</p>
+      <button id="probe">Проверить подключение</button>
+      <details><summary>Что отправится по USB?</summary>
+        <p>Один запрос режима 12 30. Ответ различает заводскую программу и загрузчик. Версию установленной прошивки смотрите на самой педали. Для порта Open FW запрос отключён, чтобы не подтвердить пробный запуск. Web MIDI не проверяет USB VID/PID.</p>
+      </details>
+    </section>
+    <a class="sound box" href="lab.html"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19"/><path d="M16 12v16l13-8Z"/></svg><div><h2>Послушать BRK50</h2><p>Twin, Break, Echo и Cali на своей записи</p></div><span><svg class="ext" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M3 2h7v7"/></svg></span></a>
+    </div>
+  </div>
+  <footer><button id="save" disabled>Скачать отчёт JSON</button><span>Заводские файлы <a href="https://www.valeton.net/wpfd_file/gp-50-firmware-v1-0-5-zip%EF%BC%88compatible-with-computer-software-v1-0-9-and-mobile-software-v1-1-1%EF%BC%89/">1.0.5 <svg class="ext" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M3 2h7v7"/></svg></a> <a href="https://www.valeton.net/wpfd_file/gp-50-firmware-v1-1-0-zip%EF%BC%88compatible-with-computer-software-v2-1-0-and-mobile-software-v2-1-0%EF%BC%89/">1.1.0 <svg class="ext" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M3 2h7v7"/></svg></a></span></footer>
+</main>
+</body></html>

@@ -22,7 +22,7 @@ footer{padding:18px 0 4px;line-height:1.55}summary{cursor:pointer;color:var(--fg
 <section>
 <div class="titleline"><b>Источник сигнала</b><span class="lab" id="peak">44,1 кГц</span></div>
 <div class="bar source">
-<button id="play">▶ Слушать</button><label class="file">Открыть DI<input type="file" id="file" accept="audio/*,.wav,.mp3,.aif,.aiff,.flac"></label>
+<button id="play">Слушать</button><label class="file">Открыть DI<input type="file" id="file" accept="audio/*,.wav,.mp3,.aif,.aiff,.flac"></label>
 <button id="sample">Тестовый щипок</button>
 </div>
 <div id="name">Синтетическая струна · короткий щипок с паузой</div>
@@ -85,8 +85,8 @@ node.onaudioprocess=e=>{if(!playing)return;let l=e.outputBuffer.getChannelData(0
 wasm.process64();l.set(buf.subarray(64,128),k);r.set(buf.subarray(128),k);
 for(let i=0;i<64;i++)peak=Math.max(peak,Math.abs(l[k+i]),Math.abs(r[k+i]))}ticks++};node.connect(ctx.destination)}
 $('play').onclick=async()=>{try{audio();let n=++playingIntent;
-if(playing){playing=false;await ctx.suspend();$('play').textContent='▶ Слушать';$('status').textContent='Пауза. Повторное нажатие продолжит прослушку.';draw();return}
-await ctx.resume();if(playingIntent!==n)return;playing=true;$('play').textContent='Ⅱ Пауза';$('status').textContent='Воспроизведение по кругу. Перед включением Cali убавь громкость.'}catch(e){$('status').textContent='Не удалось включить звук. Открой скачанный файл в Chrome или Safari. '+e.message}};
+if(playing){playing=false;await ctx.suspend();$('play').textContent='Слушать';$('status').textContent='Пауза. Повторное нажатие продолжит прослушку.';draw();return}
+await ctx.resume();if(playingIntent!==n)return;playing=true;$('play').textContent='Пауза';$('status').textContent='Воспроизведение по кругу. Перед включением Cali убавь громкость.'}catch(e){$('status').textContent='Не удалось включить звук. Открой скачанный файл в Chrome или Safari. '+e.message}};
 $('file').onchange=async event=>{let f=event.target.files[0];event.target.value='';if(!f)return;let ver=++request;
 try{if(f.size>64000000)throw Error('Выбери файл до 64 МБ.');audio();$('status').textContent='Читаю файл…';let a=await ctx.decodeAudioData(await f.arrayBuffer());if(ver!==request)return;
 let data=a.getChannelData(0).slice(0,rate*60);if(!data.length)throw Error('Пустой файл.');setSignal(data,f.name+' · '+(data.length/rate).toFixed(1)+' с');$('status').textContent=playing?'DI играет по кругу. Убавь громкость перед включением Cali.':'Файл загружен. Нажми «Слушать».'}catch(e){if(ver===request)$('status').textContent='Ошибка чтения. Попробуй WAV. '+e.message}};
