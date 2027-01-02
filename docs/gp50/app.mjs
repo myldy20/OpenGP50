@@ -1,18 +1,19 @@
 import {inspect, LAB, V110, MAX_FILE, inflate} from './container.mjs';
 import {probe, rehearse} from './protocol.mjs';
+import {backupPresets} from './backup.mjs';
 
 const $ = id => document.getElementById(id);
 const fmt = n => n.toLocaleString('ru-RU');
 const hex = n => n.toString(16).padStart(4,'0').toUpperCase();
 let current, generation=0, running=false;
-const report={version:1, hardwareWrite:false};
+const report={version:2, hardwareWrite:false};
 
 function message(id,text,style='') {
   $(id).textContent=text;
   $(id).className=style;
 }
 function updateSave() {
-  $('save').disabled = !(report.file || report.usb) || running;
+  $('save').disabled = !(report.file || report.usb || report.backup) || running;
 }
 
 async function loadFile(file) {
@@ -107,36 +108,114 @@ $('simulate').onclick=async()=>{
   }
 };
 
+function setBusy(value) {
+  running=value;
+  $('probe').disabled=value;
+  $('backup-start').disabled=value;
+  updateSave();
+}
+function midiAccess() {
+  if (!navigator.requestMIDIAccess) throw new Error('Web MIDI недоступен. Откройте сайт по HTTPS в Chrome или Edge на компьютере.');
+  return navigator.requestMIDIAccess({sysex:true});
+}
+function problem(err) {
+  return ['SecurityError','NotAllowedError'].includes(err.name)
+    ? 'Нет разрешения MIDI с SysEx. Проверьте настройки сайта в браузере.' : err.message;
+}
+function recordMode(mode) {
+  report.usb={mode,time:new Date().toISOString()};
+  $('usb-state').textContent={stock:'VALETON',loader:'ЗАГРУЗЧИК','open-port':'OPEN FW'}[mode];
+  message('usb',{
+    stock:'Получен ответ штатной программы. Можно сохранить копию пресетов.',
+    loader:'Ответил загрузчик GP-50. Команды обновления не отправлялись.',
+    'open-port':'Обнаружен порт Open FW. Запрос не отправлялся, чтобы не подтверждать пробный запуск.'
+  }[mode],'good');
+}
+
 $('probe').onclick=async()=>{
   if (running) return;
-  running=true; updateSave();
-  $('probe').disabled=true;
+  setBusy(true);
   $('usb-state').textContent='ПРОВЕРКА';
   message('usb','Разрешите доступ к MIDI и SysEx, если браузер спросит.');
   try {
-    if (!navigator.requestMIDIAccess) throw new Error('Web MIDI недоступен. Откройте сайт по HTTPS в Chrome или Edge на компьютере.');
-    const access=await navigator.requestMIDIAccess({sysex:true});
-    const {mode}=await probe(access);
-    report.usb={mode,time:new Date().toISOString()};
-    $('usb-state').textContent={stock:'VALETON',loader:'ЗАГРУЗЧИК','open-port':'OPEN FW'}[mode];
-    message('usb',{
-      stock:'Получен ответ штатной программы. Версию прошивки проверьте на самой педали.',
-      loader:'Ответил загрузчик GP-50. Команды обновления не отправлялись.',
-      'open-port':'Обнаружен порт Open FW. Запрос не отправлялся, чтобы не подтверждать пробный запуск.'
-    }[mode],'good');
-  } catch(err) {
-    const reason=['SecurityError','NotAllowedError'].includes(err.name) ? 'Нет разрешения MIDI с SysEx. Проверьте настройки сайта в браузере.' : err.message;
+    const {mode}=await probe(await midiAccess());
+    recordMode(mode);
+  } catch (err) {
+    const reason=problem(err);
     report.usb={error:reason,time:new Date().toISOString()};
     $('usb-state').textContent='НЕТ СВЯЗИ';
     message('usb',reason,'error');
+  } finally { setBusy(false); }
+};
+
+let cancelBackup, archive;
+const bar=$('backup-progress');
+function bankProgress(data) {
+  if (data.mode && data.mode!==report.usb?.mode) recordMode(data.mode);
+  if (data.firmware && data.stage==='inventory') {
+    report.usb.firmware=data.firmware;
+    message('usb','Штатная прошивка Valeton '+data.firmware+'. Версия прочитана по USB.','good');
+  }
+  // Diagnostic report never contains preset names, raw MIDI or global settings.
+  delete report.backup.slot;
+  Object.assign(report.backup,data);
+  bar.value=data.read+data.verified;
+  const version=data.firmware ? 'GP-50 '+data.firmware+' · ' : '';
+  const notes={
+    status:'Проверяем подключение…', version:'Читаем версию…',
+    inventory:'Читаем список пресетов…', assets:'Проверяем слоты IR и SnapTone…',
+    read:'Первое чтение, '+data.read+' из 100. Не трогайте педаль.',
+    verify:'Повторная сверка, '+data.verified+' из 100. Не трогайте педаль.',
+    check:'Сверяем настройки и списки слотов…', zip:'Собираем ZIP…',
+    ready:'Все 100 пресетов совпали при повторном чтении. Скачайте ZIP.'+
+      (data.unsaved ? ' Несохранённые правки активного пресета в копию не вошли.' : '')
+  };
+  if (notes[data.stage]) message('backup-state',version+notes[data.stage],data.stage==='ready'?'good':'');
+}
+$('backup-cancel').onclick=()=>cancelBackup?.abort();
+$('backup-start').onclick=async()=>{
+  if (running) return;
+  setBusy(true);
+  archive=null;
+  delete report.usb;
+  report.backup={time:new Date().toISOString(),stage:'access'};
+  cancelBackup=new AbortController();
+  $('backup-start').hidden=true;
+  $('backup-download').hidden=true;
+  $('backup-cancel').hidden=false;
+  bar.value=0; bar.hidden=false;
+  $('usb-state').textContent='ПРОВЕРКА';
+  message('usb','Разрешите доступ к MIDI и SysEx, если браузер спросит.');
+  message('backup-state','Подключение к GP-50…');
+  try {
+    archive=await backupPresets(await midiAccess(),{progress:bankProgress,signal:cancelBackup.signal});
+    $('backup-download').hidden=false;
+    $('backup-start').textContent='Прочитать заново';
+  } catch(err) {
+    const reason=cancelBackup.signal.aborted ? 'Чтение отменено.' : problem(err);
+    report.backup.error=reason;
+    if (!report.usb) {
+      report.usb={error:reason,time:new Date().toISOString()};
+      $('usb-state').textContent='USB MIDI';
+      message('usb',reason);
+    }
+    message('backup-state',reason+' Архив не создан. Сохраните отчёт JSON для диагностики.','error');
   } finally {
-    running=false;
-    $('probe').disabled=false; updateSave();
+    cancelBackup=undefined;
+    bar.hidden=true;
+    $('backup-cancel').hidden=true;
+    $('backup-start').hidden=false;
+    setBusy(false);
   }
 };
-$('save').onclick=()=>{
+
+function download(name,body,type) {
   const a=document.createElement('a');
-  const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)+'\n'],{type:'application/json'}));
-  a.href=url; a.download='OpenGP50-report.json'; a.click();
+  const url=URL.createObjectURL(new Blob([body],{type}));
+  a.href=url; a.download=name; a.click();
   setTimeout(()=>URL.revokeObjectURL(url),10000);
+}
+$('backup-download').onclick=()=>{
+  if (archive) download('GP-50-'+report.backup.firmware+'-presets.zip',archive,'application/zip');
 };
+$('save').onclick=()=>download('OpenGP50-report.json',JSON.stringify(report,null,2)+'\n','application/json');

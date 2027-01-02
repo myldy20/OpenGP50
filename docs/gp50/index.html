@@ -17,9 +17,9 @@
   <a class="link" href="https://github.com/myldy20/OpenGP50">GitHub <svg class="ext" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M3 2h7v7"/></svg></a>
 </nav></header>
 <main>
-  <section class="intro"><div class="eyebrow"><span class="led"></span> VALETON GP-50 <span class="sep">/</span> LAB 01</div>
+  <section class="intro"><div class="eyebrow"><span class="led"></span> VALETON GP-50 <span class="sep">/</span> LAB 02</div>
     <h1>Проверка прошивки</h1>
-    <p>Проверьте файл и связь с педалью. Все данные остаются в браузере.</p>
+    <p>Проверьте файл, подключите педаль или сохраните пресеты. Всё работает в браузере.</p>
   </section>
   <noscript>Для проверки нужен JavaScript.</noscript>
   <div class="columns">
@@ -49,6 +49,21 @@
       </div>
     </section>
     <aside class="help"><span class="lock" aria-hidden="true"></span><div><strong>Запись на педаль отключена</strong><p>Восстановление на реальной GP-50 ещё не проверено. Симуляция сравнивает пакеты в памяти и ничего не отправляет.</p></div></aside>
+    <section class="box bank" id="backup">
+      <div class="title"><h2>Копия пресетов</h2><span class="tag">00–99</span></div>
+      <p>Подключите GP-50 по USB в обычном режиме и закройте Valeton Suite. В копию попадут только сохранённые пресеты.</p>
+      <div class="bank-actions">
+        <button class="primary" id="backup-start">Сохранить 100 пресетов</button>
+        <button id="backup-cancel" hidden>Отменить</button>
+        <button class="primary" id="backup-download" hidden>Скачать ZIP</button>
+      </div>
+      <progress id="backup-progress" aria-label="Чтение и сверка пресетов" max="200" value="0" hidden></progress>
+      <p id="backup-state" role="status"></p>
+      <details><summary>Что попадёт в ZIP?</summary>
+        <p>100 файлов .prst, список слотов IR и SnapTone, контрольные суммы и снимок глобальных настроек. Храните исходные WAV и NAM отдельно. Копия не включает звук IR и SnapTone, прошивку и загрузчик.</p>
+        <p>Страница запросит режим и версию, прочитает настройки и списки слотов. Каждый пресет считывается дважды без переключения. До окончания проверки не меняйте настройки и не нажимайте футсвитчи.</p>
+      </details>
+    </section>
     </div>
     <div class="right">
     <section class="box">
@@ -56,8 +71,8 @@
       <div class="device"><img alt="Схематичное изображение педали GP-50" src="pedal.svg" width="238" height="146"></div>
       <p id="usb" role="status">Подключите одну GP-50 по USB. Разрешите MIDI и SysEx в Chrome или Edge на компьютере.</p>
       <button id="probe">Проверить подключение</button>
-      <details><summary>Что отправится по USB?</summary>
-        <p>Один запрос режима 12 30. Ответ различает заводскую программу и загрузчик. Версию установленной прошивки смотрите на самой педали. Для порта Open FW запрос отключён, чтобы не подтвердить пробный запуск. Web MIDI не проверяет USB VID/PID.</p>
+      <details><summary>Что проверяет эта кнопка?</summary>
+        <p>Один запрос режима 12 30. Ответ различает заводскую программу и загрузчик. Версия считывается отдельно при копировании пресетов. Для порта Open FW запрос отключён, чтобы не подтвердить пробный запуск. Web MIDI не проверяет USB VID/PID.</p>
       </details>
     </section>
     <a class="sound box" href="lab.html"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19"/><path d="M16 12v16l13-8Z"/></svg><div><h2>Послушать BRK50</h2><p>Twin, Break, Echo и Cali на своей записи</p></div><span><svg class="ext" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M3 2h7v7"/></svg></span></a>

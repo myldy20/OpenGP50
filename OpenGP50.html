@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0c1116">
 <meta name="color-scheme" content="dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; img-src data:; frame-src 'self'; script-src 'wasm-unsafe-eval' 'sha256-FxmjgvduMJGm3enk1S1X8KmlENlfpUAFu4OGDX7ujDA=' 'sha256-P6SX4vzlfU9TiZ6zs5NMa/uGwNCxc+XNLSw7vRtDKTc='; style-src 'sha256-4bbXRhRbX5Xoiu09C08XtDcz2Z2vsNWSnjwCBRgqWn4=' 'sha256-MbW70sleXNS3y/TYuCfiBIdBX4pLJRvXgLC5f6nE7G8=' 'unsafe-hashes' 'sha256-XcITLbprUfrSo71kAoyzEPTQ2C74tKywni3LOlKI9xc='">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; img-src data:; frame-src 'self'; script-src 'wasm-unsafe-eval' 'sha256-e+e0Dzp3y8AIIhli12kt0w324A8cC0bEJ5r0xsQi/qw=' 'sha256-P6SX4vzlfU9TiZ6zs5NMa/uGwNCxc+XNLSw7vRtDKTc='; style-src 'sha256-3CuSSwTNPng3vR3PN26e0gi15c8m5SY4WP+XrU6UIO4=' 'sha256-MbW70sleXNS3y/TYuCfiBIdBX4pLJRvXgLC5f6nE7G8=' 'unsafe-hashes' 'sha256-XcITLbprUfrSo71kAoyzEPTQ2C74tKywni3LOlKI9xc='">
 <title>OpenGP50 · Проверка прошивки Valeton GP-50</title>
 <style>:root{color-scheme:dark;--bg:#0d1218;--card:#171e27;--hint:#a5b3c4;--text:#edf3f8;--line:#2a3541;--accent:#75eac7;--mono:ui-monospace,"SFMono-Regular",Consolas,monospace}
 *{box-sizing:border-box}
@@ -73,6 +73,12 @@ code{overflow-wrap:anywhere}
 .device{display:grid;place-items:center;margin:15px 0 18px;border-radius:12px;background:radial-gradient(#303d49 1px,transparent 1.15px) 0 0/14px 14px,#121921;padding:7px}
 .device img{display:block;width:min(225px,100%);height:auto}
 #probe{width:100%;margin-top:15px}
+.bank{scroll-margin-top:16px}
+.bank>p:not(:empty){margin-top:12px}
+.bank-actions{margin-top:16px;display:flex;gap:10px;flex-wrap:wrap}
+.bank progress{width:100%;height:8px;margin-top:16px;accent-color:var(--accent)}
+.bank progress:not([hidden]){display:block}
+.bank button{flex:1 1 auto}
 .sound{color:var(--text);gap:14px;padding:20px 23px}
 .sound span{margin-left:auto;color:var(--accent)}
 .sound svg{width:36px;flex:none;fill:var(--accent)}
@@ -108,9 +114,9 @@ footer button{min-height:38px;font-size:13px;padding:9px 13px}
   <a class="link" href="https://github.com/myldy20/OpenGP50">GitHub <svg class="ext" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M3 2h7v7"/></svg></a>
 </nav></header>
 <main>
-  <section class="intro"><div class="eyebrow"><span class="led"></span> VALETON GP-50 <span class="sep">/</span> LAB 01</div>
+  <section class="intro"><div class="eyebrow"><span class="led"></span> VALETON GP-50 <span class="sep">/</span> LAB 02</div>
     <h1>Проверка прошивки</h1>
-    <p>Проверьте файл и связь с педалью. Все данные остаются в браузере.</p>
+    <p>Проверьте файл, подключите педаль или сохраните пресеты. Всё работает в браузере.</p>
   </section>
   <noscript>Для проверки нужен JavaScript.</noscript>
   <div class="columns">
@@ -140,6 +146,21 @@ footer button{min-height:38px;font-size:13px;padding:9px 13px}
       </div>
     </section>
     <aside class="help"><span class="lock" aria-hidden="true"></span><div><strong>Запись на педаль отключена</strong><p>Восстановление на реальной GP-50 ещё не проверено. Симуляция сравнивает пакеты в памяти и ничего не отправляет.</p></div></aside>
+    <section class="box bank" id="backup">
+      <div class="title"><h2>Копия пресетов</h2><span class="tag">00–99</span></div>
+      <p>Подключите GP-50 по USB в обычном режиме и закройте Valeton Suite. В копию попадут только сохранённые пресеты.</p>
+      <div class="bank-actions">
+        <button class="primary" id="backup-start">Сохранить 100 пресетов</button>
+        <button id="backup-cancel" hidden>Отменить</button>
+        <button class="primary" id="backup-download" hidden>Скачать ZIP</button>
+      </div>
+      <progress id="backup-progress" aria-label="Чтение и сверка пресетов" max="200" value="0" hidden></progress>
+      <p id="backup-state" role="status"></p>
+      <details><summary>Что попадёт в ZIP?</summary>
+        <p>100 файлов .prst, список слотов IR и SnapTone, контрольные суммы и снимок глобальных настроек. Храните исходные WAV и NAM отдельно. Копия не включает звук IR и SnapTone, прошивку и загрузчик.</p>
+        <p>Страница запросит режим и версию, прочитает настройки и списки слотов. Каждый пресет считывается дважды без переключения. До окончания проверки не меняйте настройки и не нажимайте футсвитчи.</p>
+      </details>
+    </section>
     </div>
     <div class="right">
     <section class="box">
@@ -147,8 +168,8 @@ footer button{min-height:38px;font-size:13px;padding:9px 13px}
       <div class="device"><img alt="Схематичное изображение педали GP-50" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNjAgMTY2Ij4KPGRlZnM+CiA8bGluZWFyR3JhZGllbnQgaWQ9ImJvZHkiIHgyPSIwIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iIzQ3NTU2OCIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzJjMzU0MiIvPjwvbGluZWFyR3JhZGllbnQ+CiA8bGluZWFyR3JhZGllbnQgaWQ9InJpbmciPjxzdG9wIHN0b3AtY29sb3I9IiNhOWI3YzEiLz48c3RvcCBvZmZzZXQ9Ii40IiBzdG9wLWNvbG9yPSIjZWRmM2ZkIi8+PHN0b3Agb2Zmc2V0PSIuNiIgc3RvcC1jb2xvcj0iIzg2OTVhMyIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI2QzZGVlNiIvPjwvbGluZWFyR3JhZGllbnQ+CiA8ZyBpZD0ia25vYiI+PGNpcmNsZSByPSIxNCIgY3k9IjEiIGZpbGw9IiMxNDFhMjEiLz48Y2lyY2xlIHI9IjEyIiBmaWxsPSIjMjUzMTNkIiBzdHJva2U9IiM2Mzc0ODUiLz48Y2lyY2xlIHI9IjkuNSIgZmlsbD0iIzEyMTkxZiIvPjxwYXRoIGQ9Ik0wIC01di02IiBzdHJva2U9IiNlNWYyZjciIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9nPgogPGcgaWQ9ImZvb3QiPjxjaXJjbGUgY3k9IjIiIHI9IjE4IiBmaWxsPSIjMTUxYzI0Ii8+PGNpcmNsZSByPSIxNyIgc3Ryb2tlPSIjN2RmZmRiIiBmaWxsPSIjMWIyNTJkIiBzdHJva2Utd2lkdGg9IjIiLz48Y2lyY2xlIHI9IjEzIiBmaWxsPSJ1cmwoI3JpbmcpIi8+PGNpcmNsZSByPSI5IiBmaWxsPSIjODc5NmE0IiBzdHJva2U9IiM1MzYxNzEiLz48Y2lyY2xlIHI9IjciIGZpbGw9InVybCgjcmluZykiLz48L2c+CjwvZGVmcz4KPHJlY3QgeD0iMTYiIHk9IjExIiB3aWR0aD0iMjI4IiBoZWlnaHQ9IjE1MSIgcng9IjEzIiBmaWxsPSIjMGExMDE2Ii8+CjxyZWN0IHg9IjE2IiB5PSI1IiB3aWR0aD0iMjI4IiBoZWlnaHQ9IjE1MCIgcng9IjEyIiBmaWxsPSJ1cmwoI2JvZHkpIiBzdHJva2U9IiM4OTk3YWIiLz4KPHJlY3QgeD0iMjIiIHk9IjEwIiB3aWR0aD0iMjE2IiBoZWlnaHQ9IjE0MCIgcng9IjkiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2EzYjljOCIgc3Ryb2tlLW9wYWNpdHk9Ii4yMiIvPgo8cGF0aCBkPSJNMjggODloMjA0IiBzdHJva2U9IiNhYmJmY2UiIG9wYWNpdHk9Ii4yNSIvPgo8cmVjdCB4PSI0MCIgeT0iMjQiIHJ4PSI0IiB3aWR0aD0iNzgiIGhlaWdodD0iNTQiIGZpbGw9IiMxMDE1MWQiIHN0cm9rZT0iIzZiN2I4OSIvPgo8ZyBmb250LWZhbWlseT0ibW9ub3NwYWNlIiBmb250LXdlaWdodD0iNzAwIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj48dGV4dCB4PSI3OSIgeT0iNTAiIGZvbnQtc2l6ZT0iMTkiIGZpbGw9IiM4MmY3ZDMiPkdQLTUwPC90ZXh0Pgo8cGF0aCBkPSJNNDggNjJoMTJsMyAtMyAzIDYgNC0xMCA1IDE0IDUtMTIgNCA3IDQtMmgyMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjODNmN2QzIiBzdHJva2Utd2lkdGg9IjEuMyIvPgo8dGV4dCB4PSIxMzAiIHk9IjEyMCIgZm9udC1zaXplPSIxMSIgZmlsbD0iI2NlZDllNiI+QlJLNTA8L3RleHQ+Cjx0ZXh0IHg9IjEzMCIgeT0iMTMyIiBmb250LXNpemU9IjciIGxldHRlci1zcGFjaW5nPSIyIiBmaWxsPSIjYTliOWM2Ij5MQUI8L3RleHQ+PC9nPgo8ZyBmaWxsPSIjMGYxNjFjIiBzdHJva2U9IiM2Mzc0ODUiPjxyZWN0IHg9IjE0MiIgeT0iMjQiIHdpZHRoPSIxMyIgaGVpZ2h0PSI4IiByeD0iMiIvPjxyZWN0IHg9IjE2NCIgeT0iMjQiIHdpZHRoPSIxMyIgaGVpZ2h0PSI4IiByeD0iMiIvPjxyZWN0IHg9IjE4NiIgeT0iMjQiIHdpZHRoPSIxMyIgaGVpZ2h0PSI4IiByeD0iMiIvPjxyZWN0IHg9IjIwOCIgeT0iMjQiIHdpZHRoPSIxMyIgaGVpZ2h0PSI4IiByeD0iMiIvPjwvZz4KPHVzZSBocmVmPSIja25vYiIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMTQ0IDU5KSByb3RhdGUoLTM1KSIvPjx1c2UgaHJlZj0iI2tub2IiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDE4MSA1OSkgcm90YXRlKDEzKSIvPjx1c2UgaHJlZj0iI2tub2IiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDIxOCA1OSkgcm90YXRlKDQ4KSIvPgo8dXNlIGhyZWY9IiNmb290IiB4PSI2NSIgeT0iMTE5Ii8+PHVzZSBocmVmPSIjZm9vdCIgeD0iMTk1IiB5PSIxMTkiLz4KPC9zdmc+Cg==" width="238" height="146"></div>
       <p id="usb" role="status">Подключите одну GP-50 по USB. Разрешите MIDI и SysEx в Chrome или Edge на компьютере.</p>
       <button id="probe">Проверить подключение</button>
-      <details><summary>Что отправится по USB?</summary>
-        <p>Один запрос режима 12 30. Ответ различает заводскую программу и загрузчик. Версию установленной прошивки смотрите на самой педали. Для порта Open FW запрос отключён, чтобы не подтвердить пробный запуск. Web MIDI не проверяет USB VID/PID.</p>
+      <details><summary>Что проверяет эта кнопка?</summary>
+        <p>Один запрос режима 12 30. Ответ различает заводскую программу и загрузчик. Версия считывается отдельно при копировании пресетов. Для порта Open FW запрос отключён, чтобы не подтвердить пробный запуск. Web MIDI не проверяет USB VID/PID.</p>
       </details>
     </section>
     <a class="sound box" href="lab.html"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19"/><path d="M16 12v16l13-8Z"/></svg><div><h2>Послушать BRK50</h2><p>Twin, Break, Echo и Cali на своей записи</p></div><span><svg class="ext" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M3 2h7v7"/></svg></span></a>
@@ -503,7 +524,7 @@ async function inspect(file) {
   return {name, hash, compressed, bytes:a.length, size, sections};
 }
 
-// GP-50 framing (tools/gp5_proto.py). Only the fixed status request reaches a MIDI port.
+// GP-50 framing (tools/gp5_proto.py). MIDI can only send the status and whitelisted read requests.
 // The offline encoder below has no transport argument and never touches navigator.
 
 function crc8(data) {
@@ -529,17 +550,63 @@ function frame(payload, type=1, index=0) {
 
 function statusQuery() { return frame([0x12,0x30]); }
 
-function parseStatus(raw) {
-  if (raw.length !== 18 || raw[0] !== 0xf0 || raw[17] !== 0xf7) return null;
-  const body = new Uint8Array(8);
-  for (let i=0; i<8; i++) {
+function decodeFrame(raw) {
+  if (raw.length < 12 || raw.length > 48 || raw.length % 2 ||
+      raw[0] !== 0xf0 || raw[raw.length-1] !== 0xf7) return null;
+  const body = new Uint8Array(raw.length/2-1);
+  for (let i=0; i<body.length; i++) {
     const high=raw[i*2+1], low=raw[i*2+2];
     if (high>15 || low>15) return null;
     body[i] = (high<<4) | low;
   }
-  const crc=body[0]; body[0]=0;
-  if (crc8(body) !== crc || ![0,1,0,4,0x11,0x30,1].every((v,i)=>v===body[i])) return null;
-  return body[7] === 0 ? 'stock' : body[7] === 1 ? 'loader' : null;
+  const [crc,count,index,size]=body;
+  body[0]=0;
+  if (crc8(body)!==crc || index>=count || size!==body.length-4 ||
+      (index<count-1 && size!==19)) return null;
+  return {count,index,data:body.subarray(4)};
+}
+
+function parseStatus(raw) {
+  const f=decodeFrame(raw);
+  if (!f || f.count!==1 || f.data.length!==4 ||
+      f.data[0]!==0x11 || f.data[1]!==0x30 || f.data[2]!==1) return null;
+  return f.data[3]===0 ? 'stock' : f.data[3]===1 ? 'loader' : null;
+}
+
+// Responses include two selector bytes. Globals contain variable-length TLV records.
+const readSizes=new Map([[0x10,512],[0x20,342],[0x24,1362],[0x40,2002],
+                         [0x43,4],[0x45,3],[0x4f,533]]);
+
+function readRequest(selector,slot) {
+  if (!readSizes.has(selector)) throw new Error('Неизвестный запрос чтения.');
+  if (selector===0x4f) {
+    if (!Number.isInteger(slot) || slot<0 || slot>=100) throw new Error('Неверный номер слота.');
+    return frame([0x12,0x4f,slot,0,0,0]);
+  }
+  if (slot!==undefined) throw new Error('Лишний параметр запроса.');
+  return frame([0x12,selector]);
+}
+
+function collectReply(selector) {
+  const size=readSizes.get(selector);
+  const bytes=new Uint8Array(size);
+  let total, next=0;
+  return raw=>{
+    const f=decodeFrame(raw);
+    if (!f) throw new Error('Повреждён MIDI-пакет. Проверьте кабель и повторите.');
+    const {count,index,data}=f;
+    if (index===0 && (data[0]!==0x12 || data[1]!==selector))
+      throw new Error('Педаль прислала другой ответ. Закройте редактор и не трогайте органы управления.');
+    if (index!==next || (total!==undefined && total!==count) || count>Math.ceil(size/19))
+      throw new Error('Нарушена последовательность MIDI-пакетов.');
+    total=count;
+    const end=19*index+data.length;
+    if (end>size || (index===count-1 && selector!==0x10 && end!==size))
+      throw new Error('Неожиданный размер ответа GP-50.');
+    bytes.set(data,19*index);
+    if (++next===count) return bytes.slice(2,end);
+    return null;
+  };
 }
 
 // Keep the exact model token, not the GP-5 substring. USB identity cannot be verified with Web MIDI.
@@ -548,7 +615,13 @@ function candidates(ports) {
     /(?:^|[ :(_-])GP-50(?=$|[ :)._-])/i.test(p.name) &&
     !/bluetooth|\bble\b/i.test(p.name));
 }
-async function probe(access, timeout=1600) {
+function probe(access,timeout=1600) {
+  return withStockReader(access,undefined,undefined,timeout);
+}
+
+// Every session rechecks the device. Callers only get a bound read function,
+// never the output port. No automatic retries: an export has no slot number.
+async function withStockReader(access,task,signal,timeout=2600) {
   const inputs=candidates(access.inputs), outputs=candidates(access.outputs);
   if (inputs.length !== 1 || outputs.length !== 1) {
     if (!inputs.length && !outputs.length) throw new Error('GP-50 не найдена. Проверьте USB-кабель и закройте Valeton Suite.');
@@ -561,32 +634,77 @@ async function probe(access, timeout=1600) {
   if (base(input) !== base(output) ||
       (input.manufacturer && output.manufacturer && input.manufacturer !== output.manufacturer))
     throw new Error('Имена входа и выхода не совпали. Запрос отменён.');
-  let onMessage, onChange, timer;
+  const current=(ports,port)=>{
+    const list=candidates(ports);
+    return list.length===1 && list[0]===port;
+  };
+  let disconnected=false, cancel;
+  function check() {
+    signal?.throwIfAborted();
+    if (disconnected || !current(access.inputs,input) || !current(access.outputs,output)) {
+      disconnected=true;
+      throw new Error('Набор портов изменился. Повторите проверку.');
+    }
+  }
+  function onChange() {
+    try { check(); } catch(err) { cancel?.(err); }
+  }
+  async function exchange(request,accept) {
+    check();
+    let timer, receive;
+    try {
+      return await new Promise((resolve,reject)=>{
+        cancel=reject;
+        receive=event=>{
+          if (event.data[0]!==0xf0) return; // Ignore clocks and other non-SysEx events.
+          try {
+            check();
+            const result=accept(event.data);
+            if (result!==null) resolve(result);
+          } catch(err) { reject(err); }
+        };
+        input.addEventListener('midimessage',receive);
+        timer=setTimeout(()=>reject(new Error('Нет полного ответа GP-50. Закройте другие MIDI-приложения.')),timeout);
+        output.send(request);
+      });
+    } finally {
+      cancel=undefined;
+      clearTimeout(timer);
+      input.removeEventListener('midimessage',receive);
+    }
+  }
   try {
+    access.addEventListener('statechange',onChange);
+    signal?.addEventListener('abort',onChange);
+    check();
     await input.open();
+    check();
     await output.open();
-    const current = (ports,port) => {
-      const list=candidates(ports); return list.length === 1 && list[0] === port;
-    };
-    const changed=()=> !current(access.inputs,input) || !current(access.outputs,output);
-    return await new Promise((resolve,reject)=>{
-      const failure=()=>reject(new Error('Набор портов изменился. Повторите проверку.'));
-      onMessage=event=>{
-        if (changed()) return failure();
-        const mode=parseStatus(event.data);
-        if (mode) resolve({mode});
-      };
-      onChange=()=>{ if(changed()) failure(); };
-      input.addEventListener('midimessage',onMessage);
-      access.addEventListener('statechange',onChange);
-      if (changed()) return failure();
-      timer=setTimeout(()=>reject(new Error('Порт найден, но ответа GP-50 нет. Закройте другие MIDI-приложения.')),timeout);
-      output.send(statusQuery());
-    });
+    const mode=await exchange(statusQuery(),parseStatus);
+    check();
+    if (mode!=='stock' || !task) return {mode};
+    let busy=false, closed=false;
+    async function read(selector,slot) {
+      if (busy || closed) throw new Error('Чтение уже выполняется или завершено.');
+      busy=true;
+      try {
+        const request=readRequest(selector,slot);
+        await new Promise(resolve=>setTimeout(resolve,120));
+        if (closed) throw new Error('Сеанс завершён.');
+        return await exchange(request,collectReply(selector));
+      } catch(err) {
+        closed=true;
+        throw err;
+      } finally { busy=false; }
+    }
+    try {
+      const result=await task(read);
+      check();
+      return {mode,result};
+    } finally { closed=true; }
   } finally {
-    clearTimeout(timer);
-    if (onMessage) input.removeEventListener('midimessage',onMessage);
-    if (onChange) access.removeEventListener('statechange',onChange);
+    access.removeEventListener('statechange',onChange);
+    signal?.removeEventListener('abort',onChange);
     await Promise.allSettled([input.close(),output.close()]);
   }
 }
@@ -624,19 +742,173 @@ async function rehearse(image) {
   return {frames,bytes:offset,hash,plan};
 }
 
+// GP-50 saved slots 00–99. Only the local ZIP contains names, settings or preset data.
+
+const sameBytes=(a,b)=>a.length===b.length && a.every((v,i)=>v===b[i]);
+const numberLabel=i=>String(i).padStart(2,'0');
+const slotName=(buf,offset)=>String.fromCharCode(...buf.subarray(offset,offset+16)).split('\0')[0];
+
+function versionRecord(buf) {
+  let found;
+  for (let pos=0; pos<buf.length;) {
+    if (pos+4>buf.length) throw new Error('Оборван заголовок настроек.');
+    const len=buf[pos+2]+256*buf[pos+3];
+    if (pos+4+len>buf.length) throw new Error('Оборвана запись настроек.');
+    if (buf[pos]===1 && buf[pos+1]===1) {
+      if (found || len!==4) throw new Error('Неоднозначная версия прошивки.');
+      found=[buf[pos+6],buf[pos+5],buf[pos+4]].join('.');
+    }
+    pos+=4+len;
+  }
+  if (!found) throw new Error('В ответе нет версии прошивки.');
+  return found;
+}
+
+function assetList(bytes,count) {
+  return Array.from({length:count},(_,i)=>({
+    index:i, name:slotName(bytes,count+16*i), flag:bytes[i]
+  }));
+}
+
+function presetFile(body) {
+  const file=new Uint8Array(552);
+  file.set([71,80,45,53,48]); // GP-50
+  file[18]=1;
+  file[20]=crc8(body);
+  file.set(body,21);
+  return file;
+}
+
+// A bounded, uncompressed ZIP with UTF-8 paths. No third-party scripts or network.
+function storeZip(entries) {
+  const encoder=new TextEncoder();
+  const names=entries.map(([name])=>encoder.encode(name));
+  const bytes=new Uint8Array(22+entries.reduce((n,[,data],i)=>n+76+2*names[i].length+data.length,0));
+  const view=new DataView(bytes.buffer);
+  let pos=0;
+  function put16(v) { view.setUint16(pos,v,true); pos+=2; }
+  function put32(v) { view.setUint32(pos,v,true); pos+=4; }
+  function put(data) { bytes.set(data,pos); pos+=data.length; }
+  const offsets=[];
+  const checks=entries.map(([,data])=>crc32(data));
+  function header(i,central) {
+    const n=entries[i][1].length;
+    put32(central ? 0x02014b50 : 0x04034b50);
+    if (central) put16(20);
+    put16(20); put16(0x800); put16(0); put16(0); put16(33);
+    put32(checks[i]); put32(n); put32(n); put16(names[i].length); put16(0);
+    if (central) {
+      put16(0); put16(0); put16(0); put32(0); put32(offsets[i]);
+    }
+    put(names[i]);
+  }
+  entries.forEach(([,data],i)=>{ offsets.push(pos); header(i,false); put(data); });
+  const start=pos;
+  entries.forEach((_,i)=>header(i,true));
+  const length=pos-start;
+  put32(0x06054b50); put32(0); put16(entries.length); put16(entries.length);
+  put32(length); put32(start); put16(0);
+  if (pos!==bytes.length) throw new Error('Ошибка упаковки ZIP.');
+  return bytes;
+}
+
+async function backupPresets(access,{signal,progress=()=>{}}={}) {
+  const state={stage:'status',read:0,verified:0};
+  const notify=(stage,extra={})=>{
+    Object.assign(state,{stage},extra);
+    progress({...state});
+  };
+  notify('status');
+  const session=await withStockReader(access,async read=>{
+    notify('version',{mode:'stock'});
+    const globals=await read(0x10);
+    const firmware=versionRecord(globals);
+    notify('inventory',{firmware});
+    if (!['1.0.5','1.1.0'].includes(firmware))
+      throw new Error('Для этой версии GP-50 формат копии не проверен.');
+    const active=await read(0x43);
+    const modified=await read(0x45);
+    if (active[0]>=100 || active[1]!==0 || modified[0]>1)
+      throw new Error('Не удалось определить активный пресет.');
+    const names=await read(0x40);
+    for (let i=0;i<100;i++) {
+      const pos=i*20;
+      if (names[pos]!==i || names[pos+1] || names[pos+2] || names[pos+3])
+        throw new Error('Не совпадают номера в списке пресетов.');
+    }
+    notify('assets',{unsaved:!!modified[0]});
+    const irs=await read(0x20);
+    const tones=await read(0x24);
+    const patches=[];
+    // A 4F response carries no slot ID. Match it to the catalog, then check
+    // all bytes again in the opposite order (names may be duplicated).
+    for (let pass=0;pass<2;pass++) {
+      for (let n=0;n<100;n++) {
+        const slot=pass ? 99-n : n;
+        notify(pass?'verify':'read',{slot});
+        const body=await read(0x4f,slot);
+        if (body.length!==531 || !body.subarray(0,4).every(b=>b===255) ||
+            slotName(body,4)!==slotName(names,20*slot+4))
+          throw new Error('Содержимое слота '+numberLabel(slot)+' не совпало со списком.');
+        if (pass) {
+          if (!sameBytes(body,patches[slot]))
+            throw new Error('Две копии слота '+numberLabel(slot)+' различаются. Повторите чтение.');
+          state.verified++;
+        } else {
+          patches.push(body);
+          state.read++;
+        }
+      }
+    }
+    delete state.slot;
+    notify('check');
+    for (const [selector,initial] of [[0x40,names],[0x43,active],[0x45,modified],[0x20,irs],[0x24,tones],[0x10,globals]]) {
+      if (!sameBytes(await read(selector),initial))
+        throw new Error('Состояние GP-50 изменилось. Повторите чтение, не трогая педаль.');
+    }
+    return {globals,irs,tones,patches,active};
+  },signal);
+  if (session.mode!=='stock') {
+    notify('blocked',{mode:session.mode});
+    throw new Error('Для копии нужна штатная программа GP-50 в обычном режиме.');
+  }
+  notify('zip');
+  const {globals,irs,tones,patches,active}=session.result;
+  const files=[];
+  const meta={model:'GP-50',firmware:state.firmware,created:new Date().toISOString(),
+    activeSlot:active[0],unsavedEditsExcluded:state.unsaved,slotBase:0,
+    assetAudioIncluded:false,irSlots:assetList(irs,20),snapToneSlots:assetList(tones,80),
+    presets:[]};
+  for (const [slot,body] of patches.entries()) {
+    signal?.throwIfAborted();
+    const name=slotName(body,4);
+    const safe=name.replace(/[^a-zA-Z0-9 _-]/g,'_').trim();
+    const file='Presets/'+numberLabel(slot)+'_'+(safe||'GP-50')+'.prst';
+    const prst=presetFile(body);
+    files.push([file,prst]);
+    meta.presets.push({slot,name,file,sha256:await digest(prst)});
+  }
+  files.push(['globals.bin',new Uint8Array([0x12,0x10,...globals])]);
+  files.push(['Backup.json',new TextEncoder().encode(JSON.stringify(meta,null,2)+'\n')]);
+  const archive=storeZip(files);
+  signal?.throwIfAborted();
+  notify('ready',{archiveBytes:archive.length,assetAudioIncluded:false});
+  return archive;
+}
+
 
 const $ = id => document.getElementById(id);
 const fmt = n => n.toLocaleString('ru-RU');
 const hex = n => n.toString(16).padStart(4,'0').toUpperCase();
 let current, generation=0, running=false;
-const report={version:1, hardwareWrite:false};
+const report={version:2, hardwareWrite:false};
 
 function message(id,text,style='') {
   $(id).textContent=text;
   $(id).className=style;
 }
 function updateSave() {
-  $('save').disabled = !(report.file || report.usb) || running;
+  $('save').disabled = !(report.file || report.usb || report.backup) || running;
 }
 
 async function loadFile(file) {
@@ -731,38 +1003,116 @@ $('simulate').onclick=async()=>{
   }
 };
 
+function setBusy(value) {
+  running=value;
+  $('probe').disabled=value;
+  $('backup-start').disabled=value;
+  updateSave();
+}
+function midiAccess() {
+  if (!navigator.requestMIDIAccess) throw new Error('Web MIDI недоступен. Откройте сайт по HTTPS в Chrome или Edge на компьютере.');
+  return navigator.requestMIDIAccess({sysex:true});
+}
+function problem(err) {
+  return ['SecurityError','NotAllowedError'].includes(err.name)
+    ? 'Нет разрешения MIDI с SysEx. Проверьте настройки сайта в браузере.' : err.message;
+}
+function recordMode(mode) {
+  report.usb={mode,time:new Date().toISOString()};
+  $('usb-state').textContent={stock:'VALETON',loader:'ЗАГРУЗЧИК','open-port':'OPEN FW'}[mode];
+  message('usb',{
+    stock:'Получен ответ штатной программы. Можно сохранить копию пресетов.',
+    loader:'Ответил загрузчик GP-50. Команды обновления не отправлялись.',
+    'open-port':'Обнаружен порт Open FW. Запрос не отправлялся, чтобы не подтверждать пробный запуск.'
+  }[mode],'good');
+}
+
 $('probe').onclick=async()=>{
   if (running) return;
-  running=true; updateSave();
-  $('probe').disabled=true;
+  setBusy(true);
   $('usb-state').textContent='ПРОВЕРКА';
   message('usb','Разрешите доступ к MIDI и SysEx, если браузер спросит.');
   try {
-    if (!navigator.requestMIDIAccess) throw new Error('Web MIDI недоступен. Откройте сайт по HTTPS в Chrome или Edge на компьютере.');
-    const access=await navigator.requestMIDIAccess({sysex:true});
-    const {mode}=await probe(access);
-    report.usb={mode,time:new Date().toISOString()};
-    $('usb-state').textContent={stock:'VALETON',loader:'ЗАГРУЗЧИК','open-port':'OPEN FW'}[mode];
-    message('usb',{
-      stock:'Получен ответ штатной программы. Версию прошивки проверьте на самой педали.',
-      loader:'Ответил загрузчик GP-50. Команды обновления не отправлялись.',
-      'open-port':'Обнаружен порт Open FW. Запрос не отправлялся, чтобы не подтверждать пробный запуск.'
-    }[mode],'good');
-  } catch(err) {
-    const reason=['SecurityError','NotAllowedError'].includes(err.name) ? 'Нет разрешения MIDI с SysEx. Проверьте настройки сайта в браузере.' : err.message;
+    const {mode}=await probe(await midiAccess());
+    recordMode(mode);
+  } catch (err) {
+    const reason=problem(err);
     report.usb={error:reason,time:new Date().toISOString()};
     $('usb-state').textContent='НЕТ СВЯЗИ';
     message('usb',reason,'error');
+  } finally { setBusy(false); }
+};
+
+let cancelBackup, archive;
+const bar=$('backup-progress');
+function bankProgress(data) {
+  if (data.mode && data.mode!==report.usb?.mode) recordMode(data.mode);
+  if (data.firmware && data.stage==='inventory') {
+    report.usb.firmware=data.firmware;
+    message('usb','Штатная прошивка Valeton '+data.firmware+'. Версия прочитана по USB.','good');
+  }
+  // Diagnostic report never contains preset names, raw MIDI or global settings.
+  delete report.backup.slot;
+  Object.assign(report.backup,data);
+  bar.value=data.read+data.verified;
+  const version=data.firmware ? 'GP-50 '+data.firmware+' · ' : '';
+  const notes={
+    status:'Проверяем подключение…', version:'Читаем версию…',
+    inventory:'Читаем список пресетов…', assets:'Проверяем слоты IR и SnapTone…',
+    read:'Первое чтение, '+data.read+' из 100. Не трогайте педаль.',
+    verify:'Повторная сверка, '+data.verified+' из 100. Не трогайте педаль.',
+    check:'Сверяем настройки и списки слотов…', zip:'Собираем ZIP…',
+    ready:'Все 100 пресетов совпали при повторном чтении. Скачайте ZIP.'+
+      (data.unsaved ? ' Несохранённые правки активного пресета в копию не вошли.' : '')
+  };
+  if (notes[data.stage]) message('backup-state',version+notes[data.stage],data.stage==='ready'?'good':'');
+}
+$('backup-cancel').onclick=()=>cancelBackup?.abort();
+$('backup-start').onclick=async()=>{
+  if (running) return;
+  setBusy(true);
+  archive=null;
+  delete report.usb;
+  report.backup={time:new Date().toISOString(),stage:'access'};
+  cancelBackup=new AbortController();
+  $('backup-start').hidden=true;
+  $('backup-download').hidden=true;
+  $('backup-cancel').hidden=false;
+  bar.value=0; bar.hidden=false;
+  $('usb-state').textContent='ПРОВЕРКА';
+  message('usb','Разрешите доступ к MIDI и SysEx, если браузер спросит.');
+  message('backup-state','Подключение к GP-50…');
+  try {
+    archive=await backupPresets(await midiAccess(),{progress:bankProgress,signal:cancelBackup.signal});
+    $('backup-download').hidden=false;
+    $('backup-start').textContent='Прочитать заново';
+  } catch(err) {
+    const reason=cancelBackup.signal.aborted ? 'Чтение отменено.' : problem(err);
+    report.backup.error=reason;
+    if (!report.usb) {
+      report.usb={error:reason,time:new Date().toISOString()};
+      $('usb-state').textContent='USB MIDI';
+      message('usb',reason);
+    }
+    message('backup-state',reason+' Архив не создан. Сохраните отчёт JSON для диагностики.','error');
   } finally {
-    running=false;
-    $('probe').disabled=false; updateSave();
+    cancelBackup=undefined;
+    bar.hidden=true;
+    $('backup-cancel').hidden=true;
+    $('backup-start').hidden=false;
+    setBusy(false);
   }
 };
-$('save').onclick=()=>{
+
+function download(name,body,type) {
   const a=document.createElement('a');
-  const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)+'\n'],{type:'application/json'}));
-  a.href=url; a.download='OpenGP50-report.json'; a.click();
+  const url=URL.createObjectURL(new Blob([body],{type}));
+  a.href=url; a.download=name; a.click();
   setTimeout(()=>URL.revokeObjectURL(url),10000);
+}
+$('backup-download').onclick=()=>{
+  if (archive) download('GP-50-'+report.backup.firmware+'-presets.zip',archive,'application/zip');
 };
+$('save').onclick=()=>download('OpenGP50-report.json',JSON.stringify(report,null,2)+'\n','application/json');
 </script>
 </body></html>

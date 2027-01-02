@@ -14,8 +14,8 @@ DEST = ROOT / "OpenGP50.html"
 
 def inline_code(filename):
     source = (SITE / filename).read_text(encoding="utf-8")
-    # The three source modules use named imports and have no overlapping top-level declarations.
-    source = re.sub(r"^import \{[^\n]+\} from '\./(?:container|protocol)\.mjs';\n", "", source, flags=re.M)
+    # The source modules use named imports and have no overlapping top-level declarations.
+    source = re.sub(r"^import \{[^\n]+\} from '\./(?:container|protocol|backup)\.mjs';\n", "", source, flags=re.M)
     source = re.sub(r"^export (?=(?:async )?function |const )", "", source, flags=re.M)
     if re.search(r"^(import|export) ", source, re.M) or "</script" in source.lower():
         raise ValueError(f"unsupported dependency in {filename}")
@@ -43,7 +43,7 @@ scene(0);testSignal();""")
     lab_script = lab.split("<script>")[1].split("</script>")[0]
     lab_style = lab.split("<style>")[1].split("</style>")[0]
     example = b64((SITE / "brk50.fixture.gz").read_bytes())
-    app = "\n".join(inline_code(n) for n in ("container.mjs", "protocol.mjs", "app.mjs"))
+    app = "\n".join(inline_code(n) for n in ("container.mjs", "protocol.mjs", "backup.mjs", "app.mjs"))
     script = """'use strict';
 const audioFrame=document.getElementById('lab-frame');
 for(const link of document.querySelectorAll('a[href="lab.html"]')) {

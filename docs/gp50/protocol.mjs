@@ -1,8 +1,8 @@
-// GP-50 framing (tools/gp5_proto.py). Only the fixed status request reaches a MIDI port.
+// GP-50 framing (tools/gp5_proto.py). MIDI can only send the status and whitelisted read requests.
 // The offline encoder below has no transport argument and never touches navigator.
 import {LAB, V105, digest} from './container.mjs';
 
-function crc8(data) {
+export function crc8(data) {
   let c = 0;
   for (const byte of data) {
     c ^= byte;
@@ -25,17 +25,63 @@ function frame(payload, type=1, index=0) {
 
 function statusQuery() { return frame([0x12,0x30]); }
 
-export function parseStatus(raw) {
-  if (raw.length !== 18 || raw[0] !== 0xf0 || raw[17] !== 0xf7) return null;
-  const body = new Uint8Array(8);
-  for (let i=0; i<8; i++) {
+function decodeFrame(raw) {
+  if (raw.length < 12 || raw.length > 48 || raw.length % 2 ||
+      raw[0] !== 0xf0 || raw[raw.length-1] !== 0xf7) return null;
+  const body = new Uint8Array(raw.length/2-1);
+  for (let i=0; i<body.length; i++) {
     const high=raw[i*2+1], low=raw[i*2+2];
     if (high>15 || low>15) return null;
     body[i] = (high<<4) | low;
   }
-  const crc=body[0]; body[0]=0;
-  if (crc8(body) !== crc || ![0,1,0,4,0x11,0x30,1].every((v,i)=>v===body[i])) return null;
-  return body[7] === 0 ? 'stock' : body[7] === 1 ? 'loader' : null;
+  const [crc,count,index,size]=body;
+  body[0]=0;
+  if (crc8(body)!==crc || index>=count || size!==body.length-4 ||
+      (index<count-1 && size!==19)) return null;
+  return {count,index,data:body.subarray(4)};
+}
+
+export function parseStatus(raw) {
+  const f=decodeFrame(raw);
+  if (!f || f.count!==1 || f.data.length!==4 ||
+      f.data[0]!==0x11 || f.data[1]!==0x30 || f.data[2]!==1) return null;
+  return f.data[3]===0 ? 'stock' : f.data[3]===1 ? 'loader' : null;
+}
+
+// Responses include two selector bytes. Globals contain variable-length TLV records.
+const readSizes=new Map([[0x10,512],[0x20,342],[0x24,1362],[0x40,2002],
+                         [0x43,4],[0x45,3],[0x4f,533]]);
+
+function readRequest(selector,slot) {
+  if (!readSizes.has(selector)) throw new Error('Неизвестный запрос чтения.');
+  if (selector===0x4f) {
+    if (!Number.isInteger(slot) || slot<0 || slot>=100) throw new Error('Неверный номер слота.');
+    return frame([0x12,0x4f,slot,0,0,0]);
+  }
+  if (slot!==undefined) throw new Error('Лишний параметр запроса.');
+  return frame([0x12,selector]);
+}
+
+function collectReply(selector) {
+  const size=readSizes.get(selector);
+  const bytes=new Uint8Array(size);
+  let total, next=0;
+  return raw=>{
+    const f=decodeFrame(raw);
+    if (!f) throw new Error('Повреждён MIDI-пакет. Проверьте кабель и повторите.');
+    const {count,index,data}=f;
+    if (index===0 && (data[0]!==0x12 || data[1]!==selector))
+      throw new Error('Педаль прислала другой ответ. Закройте редактор и не трогайте органы управления.');
+    if (index!==next || (total!==undefined && total!==count) || count>Math.ceil(size/19))
+      throw new Error('Нарушена последовательность MIDI-пакетов.');
+    total=count;
+    const end=19*index+data.length;
+    if (end>size || (index===count-1 && selector!==0x10 && end!==size))
+      throw new Error('Неожиданный размер ответа GP-50.');
+    bytes.set(data,19*index);
+    if (++next===count) return bytes.slice(2,end);
+    return null;
+  };
 }
 
 // Keep the exact model token, not the GP-5 substring. USB identity cannot be verified with Web MIDI.
@@ -44,7 +90,13 @@ function candidates(ports) {
     /(?:^|[ :(_-])GP-50(?=$|[ :)._-])/i.test(p.name) &&
     !/bluetooth|\bble\b/i.test(p.name));
 }
-export async function probe(access, timeout=1600) {
+export function probe(access,timeout=1600) {
+  return withStockReader(access,undefined,undefined,timeout);
+}
+
+// Every session rechecks the device. Callers only get a bound read function,
+// never the output port. No automatic retries: an export has no slot number.
+export async function withStockReader(access,task,signal,timeout=2600) {
   const inputs=candidates(access.inputs), outputs=candidates(access.outputs);
   if (inputs.length !== 1 || outputs.length !== 1) {
     if (!inputs.length && !outputs.length) throw new Error('GP-50 не найдена. Проверьте USB-кабель и закройте Valeton Suite.');
@@ -57,32 +109,77 @@ export async function probe(access, timeout=1600) {
   if (base(input) !== base(output) ||
       (input.manufacturer && output.manufacturer && input.manufacturer !== output.manufacturer))
     throw new Error('Имена входа и выхода не совпали. Запрос отменён.');
-  let onMessage, onChange, timer;
+  const current=(ports,port)=>{
+    const list=candidates(ports);
+    return list.length===1 && list[0]===port;
+  };
+  let disconnected=false, cancel;
+  function check() {
+    signal?.throwIfAborted();
+    if (disconnected || !current(access.inputs,input) || !current(access.outputs,output)) {
+      disconnected=true;
+      throw new Error('Набор портов изменился. Повторите проверку.');
+    }
+  }
+  function onChange() {
+    try { check(); } catch(err) { cancel?.(err); }
+  }
+  async function exchange(request,accept) {
+    check();
+    let timer, receive;
+    try {
+      return await new Promise((resolve,reject)=>{
+        cancel=reject;
+        receive=event=>{
+          if (event.data[0]!==0xf0) return; // Ignore clocks and other non-SysEx events.
+          try {
+            check();
+            const result=accept(event.data);
+            if (result!==null) resolve(result);
+          } catch(err) { reject(err); }
+        };
+        input.addEventListener('midimessage',receive);
+        timer=setTimeout(()=>reject(new Error('Нет полного ответа GP-50. Закройте другие MIDI-приложения.')),timeout);
+        output.send(request);
+      });
+    } finally {
+      cancel=undefined;
+      clearTimeout(timer);
+      input.removeEventListener('midimessage',receive);
+    }
+  }
   try {
+    access.addEventListener('statechange',onChange);
+    signal?.addEventListener('abort',onChange);
+    check();
     await input.open();
+    check();
     await output.open();
-    const current = (ports,port) => {
-      const list=candidates(ports); return list.length === 1 && list[0] === port;
-    };
-    const changed=()=> !current(access.inputs,input) || !current(access.outputs,output);
-    return await new Promise((resolve,reject)=>{
-      const failure=()=>reject(new Error('Набор портов изменился. Повторите проверку.'));
-      onMessage=event=>{
-        if (changed()) return failure();
-        const mode=parseStatus(event.data);
-        if (mode) resolve({mode});
-      };
-      onChange=()=>{ if(changed()) failure(); };
-      input.addEventListener('midimessage',onMessage);
-      access.addEventListener('statechange',onChange);
-      if (changed()) return failure();
-      timer=setTimeout(()=>reject(new Error('Порт найден, но ответа GP-50 нет. Закройте другие MIDI-приложения.')),timeout);
-      output.send(statusQuery());
-    });
+    const mode=await exchange(statusQuery(),parseStatus);
+    check();
+    if (mode!=='stock' || !task) return {mode};
+    let busy=false, closed=false;
+    async function read(selector,slot) {
+      if (busy || closed) throw new Error('Чтение уже выполняется или завершено.');
+      busy=true;
+      try {
+        const request=readRequest(selector,slot);
+        await new Promise(resolve=>setTimeout(resolve,120));
+        if (closed) throw new Error('Сеанс завершён.');
+        return await exchange(request,collectReply(selector));
+      } catch(err) {
+        closed=true;
+        throw err;
+      } finally { busy=false; }
+    }
+    try {
+      const result=await task(read);
+      check();
+      return {mode,result};
+    } finally { closed=true; }
   } finally {
-    clearTimeout(timer);
-    if (onMessage) input.removeEventListener('midimessage',onMessage);
-    if (onChange) access.removeEventListener('statechange',onChange);
+    access.removeEventListener('statechange',onChange);
+    signal?.removeEventListener('abort',onChange);
     await Promise.allSettled([input.close(),output.close()]);
   }
 }

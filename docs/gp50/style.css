@@ -64,6 +64,12 @@ code{overflow-wrap:anywhere}
 .device{display:grid;place-items:center;margin:15px 0 18px;border-radius:12px;background:radial-gradient(#303d49 1px,transparent 1.15px) 0 0/14px 14px,#121921;padding:7px}
 .device img{display:block;width:min(225px,100%);height:auto}
 #probe{width:100%;margin-top:15px}
+.bank{scroll-margin-top:16px}
+.bank>p:not(:empty){margin-top:12px}
+.bank-actions{margin-top:16px;display:flex;gap:10px;flex-wrap:wrap}
+.bank progress{width:100%;height:8px;margin-top:16px;accent-color:var(--accent)}
+.bank progress:not([hidden]){display:block}
+.bank button{flex:1 1 auto}
 .sound{color:var(--text);gap:14px;padding:20px 23px}
 .sound span{margin-left:auto;color:var(--accent)}
 .sound svg{width:36px;flex:none;fill:var(--accent)}

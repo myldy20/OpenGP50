@@ -24,7 +24,7 @@ export async function inflate(bytes, format, size) {
   return result;
 }
 
-function crc32(bytes) {
+export function crc32(bytes) {
   let c = -1;
   for (const byte of bytes) {
     c ^= byte;

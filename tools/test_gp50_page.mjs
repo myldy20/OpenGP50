@@ -102,3 +102,127 @@ for (const [env,hash] of [['GP50_105',V105],['GP50_110',V110]]) {
     else await assert.rejects(rehearse(image));
   });
 }
+
+import {backupPresets} from '../docs/gp50/backup.mjs';
+import {withStockReader} from '../docs/gp50/protocol.mjs';
+
+// Build the complete request/reply pairs independently with the Python wire
+// codec. Duplicate names deliberately force verification of the entire preset.
+const bankWire=JSON.parse(execFileSync('python3',['-c',`
+import sys, json, struct
+sys.path.insert(0,'tools')
+from gp5_proto import build_sysex as frame
+pairs={}
+def add(key, data):
+    query=b'\\x12'+bytes([key]) if isinstance(key,int) else key
+    answer=query[:2]+data
+    parts=[answer[i:i+19] for i in range(0,len(answer),19)]
+    pairs[frame(1,0,query).hex()]=[frame(len(parts),i,p).hex() for i,p in enumerate(parts)]
+add(0x10,bytes.fromhex('01010400000101010202040024000000'))
+add(0x43,bytes([71,0]))
+add(0x45,b'\\x01')
+for code,count in [(0x20,20),(0x24,80)]:
+    add(code,bytes(count)+b''.join(struct.pack('16s',b'private asset') for _ in range(count)))
+names=[b'../same name' if i!=99 else b'last' for i in range(100)]
+add(0x40,b''.join(struct.pack('<I16s',i,n) for i,n in enumerate(names)))
+for i,n in enumerate(names):
+    add(struct.pack('<BBI',0x12,0x4f,i),struct.pack('<I16s',0xffffffff,n)+bytes([i])*511)
+print(json.dumps(pairs))
+`],{cwd:root,encoding:'utf8'}));
+
+function quickBank(t,intercept=()=>{}) {
+  // Fast synthetic transport. No production timeouts or pacing are disabled on the page.
+  const timer=globalThis.setTimeout;
+  t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>timer(fn,ms===120 ? 0 : ms===2600 ? 100 : ms,...args));
+  const f=fixture();
+  const send=f.output.send;
+  f.output.send=bytes=>{
+    if (!f.sent.length) return send(bytes);
+    const key=Buffer.from(bytes).toString('hex');
+    f.sent.push(key);
+    assert.ok(Object.hasOwn(bankWire,key),'Only exact, single-frame read requests are permitted');
+    const frames=bankWire[key].map(hex);
+    intercept(f,frames);
+    for (const data of frames) f.input.dispatchEvent(Object.assign(new Event('midimessage'),{data}));
+  };
+  return f;
+}
+
+test('stock 1.1.0 bank: two full passes, names, globals, valid ZIP and 100 exact .prst files', async t=>{
+  const f=quickBank(t);
+  const history=[];
+  const zip=await backupPresets(f.access,{progress:state=>history.push(state)});
+  assert.equal(f.sent[0],'f0050900010000000201020300f7');
+  assert.equal(f.sent.length,213);
+  assert.deepEqual(f.sent.slice(7,107),f.sent.slice(107,207).reverse());
+  assert.equal(new Set(f.sent.slice(7,107)).size,100);
+  assert.ok(f.input.closed && f.output.closed);
+  const done=history.at(-1);
+  assert.deepEqual([done.mode,done.stage,done.firmware,done.read,done.verified,done.unsaved],
+                   ['stock','ready','1.1.0',100,100,true]);
+  assert.doesNotMatch(JSON.stringify(history),/private asset|same name/);
+  const checker=`
+import io, hashlib, sys, zipfile, json
+sys.path.insert(0,'tools')
+from gp5_proto import crc8
+z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()))
+assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))==102
+meta=json.loads(z.read('Backup.json'))
+assert len(meta['presets'])==100 and meta['activeSlot']==71 and meta['unsavedEditsExcluded']
+assert len(meta['irSlots'])==20 and len(meta['snapToneSlots'])==80
+assert not meta['assetAudioIncluded'] and meta['snapToneSlots'][79]['name']=='private asset'
+assert z.read('globals.bin')==bytes.fromhex('121001010400000101010202040024000000')
+for slot,p in enumerate(meta['presets']):
+    assert slot==p['slot'] and p['file'].startswith(f'Presets/{slot:02}_')
+    assert p['file'].count('/')==1 and '..' not in p['file'] and p['file'].endswith('.prst')
+    data=z.read(p['file'])
+    assert len(data)==552 and data[:20]==b'GP-50'+bytes(13)+bytes([1,0])
+    assert data[20]==crc8(data[21:]) and data[21:25]==bytes([255])*4
+    assert data[25:41].rstrip(bytes([0])).decode()==p['name']
+    assert data[41:]==bytes([slot])*511 and hashlib.sha256(data).hexdigest()==p['sha256']
+`;
+  execFileSync('python3',['-c',checker],{cwd:root,input:zip});
+});
+
+test('backup rejects non-stock mode, ambiguous devices, and non-whitelisted messages',async()=>{
+  for (const [name,answer,count] of [['GP-50',loader,1],['GP-50 Open FW',stock,0],['GP-5',stock,0]]) {
+    const f=fixture(name,answer);
+    await assert.rejects(backupPresets(f.access));
+    assert.equal(f.sent.length,count);
+  }
+  for (const args of [[0x60],[0x6f],[0x4f,-1],[0x4f,100],[0x4f,1.1],[0x4f],[0x10,1]]) {
+    const f=fixture();
+    await assert.rejects(withStockReader(f.access,read=>read(...args)));
+    assert.equal(f.sent.length,1);
+  }
+  const ambiguous=fixture();
+  ambiguous.access.outputs.set('extra',fixture().output);
+  await assert.rejects(backupPresets(ambiguous.access));
+  assert.equal(ambiguous.sent.length,0);
+});
+for (const [label,fault,reason] of [
+  ['bad CRC',(_f,r)=>{r[0][1]^=1;},/Повреждён/],
+  ['lost packet',(_f,r)=>r.splice(1,1),/последовательность/],
+  ['short response',(_f,r)=>r.pop(),/ответа/],
+  ['unplug',f=>{f.input.state='disconnected';f.access.dispatchEvent(new Event('statechange'));},/портов/]
+]) test('no archive on '+label,async t=>{
+  const f=quickBank(t,(port,replies)=>{if(port.sent.length===5) fault(port,replies);});
+  await assert.rejects(backupPresets(f.access),reason);
+  assert.equal(f.sent.length,5);
+  assert.ok(f.input.closed && f.output.closed);
+});
+test('same name, different body on second pass must stop the backup',async t=>{
+  const f=quickBank(t,(port,replies)=>{
+    if (port.sent.length===109) replies.splice(0,replies.length,...bankWire[port.sent[7]].map(hex));
+  });
+  await assert.rejects(backupPresets(f.access),/копии слота 98 различаются/);
+  assert.equal(f.sent.length,109);
+});
+test('cancel from the progress UI stops any further MIDI traffic',async t=>{
+  const f=quickBank(t), controller=new AbortController();
+  await assert.rejects(backupPresets(f.access,{signal:controller.signal,progress:s=>{
+    if (s.read===1) controller.abort();
+  }}),{name:'AbortError'});
+  assert.equal(f.sent.length,8);
+  assert.ok(f.input.closed && f.output.closed);
+});
