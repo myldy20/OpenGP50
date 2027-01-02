@@ -17,7 +17,9 @@ from gp5_proto import CLASS_CMD, build_sysex
 ANDES = Path(__file__).resolve().parents[1] / "fw-build/andes/v3s/nds32le-elf-mculib-v3s/bin"
 SIM = ("target sim --environment operating --memory-region 0x0,0x200000 "
        "--memory-region 0x20000000,0x50000 --memory-region 0x40000000,0x100000")
-StockBoot = namedtuple("StockBoot", "sha256 tlb efuse pll audio_pll measure calibrated frame iret task adc board gpio_oe")
+Handoff = namedtuple("Handoff", "dispatch send gpio delay jump")
+StockBoot = namedtuple("StockBoot", "sha256 tlb efuse pll audio_pll measure calibrated frame iret task adc board "
+                      "gpio_oe psw handoff", defaults=(0x11ab2, None))
 STOCK = {
     "GP-5": StockBoot("a518f44c8f6a899775c1a69636cda7c34c2bbae6afed23e4d6eca88defca61e5",
                       tlb=0x61d16, efuse=0x62f02, pll=0x61750, audio_pll=0x61846,
@@ -26,8 +28,14 @@ STOCK = {
     "GP-50": StockBoot("7ac580be0ea153e15404f1282d6f7480a7781f0e494391daa206b923246575b0",
                        tlb=0x5dd88, efuse=0x5ef74, pll=0x5d7c2, audio_pll=0x5d8b8,
                        measure=0x5d62e, calibrated=0x5d668, frame=0x5b3b6, iret=0x5b3de,
-                       task=0x4b5e6, adc=0x5c53e, board=0x4b5fc, gpio_oe=0x11430080),
+                       task=0x4b5e6, adc=0x5c53e, board=0x4b5fc, gpio_oe=0x11430080,
+                       handoff=Handoff(0x42c64, 0x42b7e, 0x4796a, 0x5bf60, 0x49734)),
 }
+GP50_110 = StockBoot("f162db977ff009a20b8e1729a9d41451bf9ca9113060f37d8e7285b1c5c36575",
+                     tlb=0x5e9e0, efuse=0x5fbcc, pll=0x5e41a, audio_pll=0x5e510,
+                     measure=0x5e286, calibrated=0x5e2c0, frame=0x5bfde, iret=0x5c006,
+                     task=0x4beae, adc=0x5d196, board=0x4bec4, gpio_oe=0x11430080, psw=0x11aee,
+                     handoff=Handoff(0x4338a, 0x432a2, 0x482be, 0x5cb88, 0x4a08a))
 STOCK_RADIO = {
     "GP-5": (0x4bc6c, 0x6139c, 0x85ad8, 0x5ff28),
     "GP-50": (0x4b63c, 0x5d40e, 0x81c80, 0x5c0a4),
@@ -67,6 +75,7 @@ def checkpoints(andes, elf, commands, expected, sim=SIM):
         raise ValueError(f"startup checkpoint failed\n{output}")
     for label, _, pc, stack in actual:
         print(f"{label} reached at {pc} with SP {stack}")
+    return [label for label, _, _, _ in actual]
 
 
 def check(label, target):
@@ -79,7 +88,7 @@ def tlb_fixture(address):
     return f"set {{unsigned int}} {address:#x} = 0x00920092"
 
 
-def gp50_warm_handoff():
+def gp50_warm_handoff(points):
     # Enter the stock dispatcher with an already-decoded request. USB emission,
     # the inter-task GPIO update and timer delays are outside this simulation.
     ack = build_sysex(CLASS_CMD, 0, b"\x14\x08\x00")
@@ -89,18 +98,18 @@ def gp50_warm_handoff():
     )
     commands = [
         "set {unsigned short} 0x2004ff00 = 0x6f11",
-        "set $r6 = 0x2004ff00", "set {unsigned int} ($sp + 4) = 0", "set $pc = 0x42c64",
-        "tbreak *0x42b7e", "continue", check("ack", f"0x42b7e && $r1 == {len(ack)} && {expect_ack}"),
+        "set $r6 = 0x2004ff00", "set {unsigned int} ($sp + 4) = 0", f"set $pc = {points.dispatch:#x}",
+        f"tbreak *{points.send:#x}", "continue", check("ack", f"{points.send:#x} && $r1 == {len(ack)} && {expect_ack}"),
         "set $r0 = 1", "set $pc = $lp",
     ]
     for label in ["delayone", "delaytwo"]:
         commands.extend([
-            "tbreak *0x4796a", "continue", "set $pc = $lp",
-            "tbreak *0x5bf60", "continue", check(label, "0x5bf60 && $r0 == 100"), "set $pc = $lp",
+            f"tbreak *{points.gpio:#x}", "continue", "set $pc = $lp",
+            f"tbreak *{points.delay:#x}", "continue", check(label, f"{points.delay:#x} && $r0 == 100"), "set $pc = $lp",
         ])
     commands.extend([
-        "tbreak *0x49734", "continue",
-        check("handoff", "0x49734 && $r6 == 0 && (*(unsigned int *)0x4000100c & 0x22) == 0x22"),
+        f"tbreak *{points.jump:#x}", "continue",
+        check("handoff", f"{points.jump:#x} && $r6 == 0 && (*(unsigned int *)0x4000100c & 0x22) == 0x22"),
     ])
     return commands
 
@@ -423,8 +432,17 @@ end
 
 def stock(andes, image, warm_handoff=False, radio=False, cold=False):
     model, app = htfw.read_section(image, 0x62)
+    return replay_stock(andes, model, app, image=image, warm_handoff=warm_handoff, radio=radio, cold=cold)
+
+
+def replay_stock(andes, model, app, *, image=None, warm_handoff=False, radio=False, cold=False):
     boot = STOCK.get(model)
-    if boot is None or sha256(app).hexdigest() != boot.sha256:
+    digest = sha256(app).hexdigest()
+    if model == "GP-50" and digest == GP50_110.sha256:
+        if radio or cold:
+            raise ValueError("GP-50 V1.1.0 supports board startup and warm handoff only")
+        boot = GP50_110
+    if boot is None or digest != boot.sha256:
         raise ValueError(f"unrecognized {model} stock control section")
     if warm_handoff and model != "GP-50":
         raise ValueError("warm handoff replay requires the GP-50 stock image")
@@ -458,7 +476,7 @@ def stock(andes, image, warm_handoff=False, radio=False, cold=False):
             f"tbreak *{boot.iret:#x}", "continue", check("scheduler", hex(boot.iret)),
             # Execute the stock mtsr r0,psw once, then resume with the restored
             # R0 and IPC. This models only the initial task dispatch.
-            "set $task_r0 = $r0", "set $r0 = $task_psw", "set $pc = 0x11ab2", "si",
+            "set $task_r0 = $r0", "set $r0 = $task_psw", f"set $pc = {boot.psw:#x}", "si",
             "set $r0 = $task_r0", "set $pc = $task_pc", check("task", hex(boot.task)),
             f"tbreak *{boot.adc:#x}", "continue", check("adc", hex(boot.adc)),
             "set {unsigned int} 0x4002800c = 3",  # ADC calibration complete
@@ -489,13 +507,14 @@ def stock(andes, image, warm_handoff=False, radio=False, cold=False):
             if model == "GP-50":
                 expected.append("app")
         if warm_handoff:
-            commands.extend(gp50_warm_handoff())
+            commands.extend(gp50_warm_handoff(boot.handoff))
             expected.extend(["ack", "delayone", "delaytwo", "handoff"])
-        checkpoints(andes, stub / "app.elf", commands, expected, sim)
+        reached = checkpoints(andes, stub / "app.elf", commands, expected, sim)
         if cold:
             if replay_uart(image, [path.read_bytes() for path in requests]) != [ack] * len(requests):
                 raise ValueError("the stock DSP did not acknowledge the captured startup commands")
             print(f"Stock DSP accepted {len(requests)} captured startup writes")
+        return reached
 
 
 def open_elf_tlb(andes, elf, gp50=False):

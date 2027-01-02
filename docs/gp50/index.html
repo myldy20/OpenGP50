@@ -17,7 +17,7 @@
   <a class="link" href="https://github.com/myldy20/OpenGP50">GitHub <svg class="ext" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M3 2h7v7"/></svg></a>
 </nav></header>
 <main>
-  <section class="intro"><div class="eyebrow"><span class="led"></span> VALETON GP-50 <span class="sep">/</span> LAB 02</div>
+  <section class="intro"><div class="eyebrow"><span class="led"></span> VALETON GP-50 <span class="sep">/</span> LAB 03</div>
     <h1>Проверка прошивки</h1>
     <p>Проверьте файл, подключите педаль или сохраните пресеты. Всё работает в браузере.</p>
   </section>
@@ -73,6 +73,29 @@
       <button id="probe">Проверить подключение</button>
       <details><summary>Что проверяет эта кнопка?</summary>
         <p>Один запрос режима 12 30. Ответ различает заводскую программу и загрузчик. Версия считывается отдельно при копировании пресетов. Для порта Open FW запрос отключён, чтобы не подтвердить пробный запуск. Web MIDI не проверяет USB VID/PID.</p>
+      </details>
+    </section>
+    <section class="box bank" id="recovery">
+      <div class="title"><h2>Проверка возврата</h2><span class="tag">1.1.0</span></div>
+      <p>Скачайте <a id="valeton-110" target="_blank" rel="noopener noreferrer">заводскую 1.1.0</a> и выберите ZIP или BIN. Страница проверит оба потока данных в памяти компьютера.</p>
+      <div class="bank-actions"><button id="recovery-file">Выбрать прошивку 1.1.0</button></div>
+      <p id="recovery-sim" role="status"></p>
+      <h3>Проверка режимов по USB</h3>
+      <ol id="route">
+        <li aria-current="step">Обычный режим</li>
+        <li>Загрузчик</li>
+        <li>Снова Valeton 1.1.0</li>
+      </ol>
+      <p id="route-hint">Закройте Valeton Suite. Подключите одну включённую GP-50 по USB. Оставьте эту вкладку открытой на всех трёх шагах.</p>
+      <p id="route-status" role="status"></p>
+      <div class="bank-actions">
+        <button class="primary" id="route-next">Считать версию</button>
+        <button id="route-reset" hidden>Начать заново</button>
+      </div>
+      <details><summary>Как проходит тест?</summary>
+        <p>Вы переключаете режимы вручную. Страница читает версию, флаг правок и списки пресетов, IR и SnapTone. В загрузчике запрашивается только режим. Команд записи, сброса и перезагрузки нет.</p>
+        <p>Порядок входа описан в <a href="https://sfranjou.com/gp50/#recovery" target="_blank" rel="noopener noreferrer">проекте Peppercorn</a>. Выход из режима без обновления на вашей педали ещё не проверен. При любой активной записи не отключайте питание и USB.</p>
+        <p>Web MIDI не подтверждает физическую идентичность устройства. Тест не проверяет стирание, восстановление прошивки или содержимое пользовательских файлов.</p>
       </details>
     </section>
     <a class="sound box" href="lab.html"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19"/><path d="M16 12v16l13-8Z"/></svg><div><h2>Послушать BRK50</h2><p>Twin, Break, Echo и Cali на своей записи</p></div><span><svg class="ext" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M3 2h7v7"/></svg></span></a>

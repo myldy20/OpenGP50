@@ -168,6 +168,9 @@ export async function inspect(file) {
   if (compressed && (hash !== V110 || u32(a,base) !== size)) bad('Сжатый BIN отличается от заводского 1.1.0.');
   const payload = compressed ? lzo1x(a.subarray(base+4),size) : a.subarray(base);
   if (payload.length !== size) bad('Ошибка длины блока данных.');
+  // The independent Python replay unpacks the same stock file with lzokay.
+  if (hash===V110 && await digest(payload)!=='f98afe583961eb8a883785d139daff88eb0b34a2a5a16b13d5f5654fbb1a5afd')
+    bad('Результат распаковки 1.1.0 отличается от контрольного.');
   let cursor = 0;
   const sections = entries.map(([id,address,title],i) => {
     const j = 56+16*i, crc = u16(a,j), len = u32(a,j+12);

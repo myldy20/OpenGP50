@@ -70,6 +70,15 @@ code{overflow-wrap:anywhere}
 .bank progress{width:100%;height:8px;margin-top:16px;accent-color:var(--accent)}
 .bank progress:not([hidden]){display:block}
 .bank button{flex:1 1 auto}
+#recovery h3{margin-top:20px;padding-top:18px;border-top:1px solid var(--line);font-size:16px}
+#route{padding:0;list-style:none;counter-reset:stage;margin:14px 0}
+#route li{counter-increment:stage;display:flex;align-items:center;gap:10px;font-size:14px;color:var(--hint)}
+#route li+li{margin-top:8px}
+#route li:before{content:counter(stage);display:grid;place-items:center;border-radius:50%;width:23px;height:23px;font:12px var(--mono);border:1px solid #495668}
+#route li[aria-current]{color:var(--text);font-weight:600}
+#route li[aria-current]:before{color:var(--accent);border-color:var(--accent)}
+#route li.good:before{content:'✓';color:#132920;background:var(--accent);border-color:var(--accent)}
+#route-status:empty,#recovery-sim:empty{display:none}
 .sound{color:var(--text);gap:14px;padding:20px 23px}
 .sound span{margin-left:auto;color:var(--accent)}
 .sound svg{width:36px;flex:none;fill:var(--accent)}

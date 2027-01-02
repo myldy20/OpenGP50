@@ -1,6 +1,6 @@
 // GP-50 framing (tools/gp5_proto.py). MIDI can only send the status and whitelisted read requests.
 // The offline encoder below has no transport argument and never touches navigator.
-import {LAB, V105, digest} from './container.mjs';
+import {LAB, V105, V110, digest} from './container.mjs';
 
 export function crc8(data) {
   let c = 0;
@@ -104,7 +104,8 @@ export async function withStockReader(access,task,signal,timeout=2600) {
   }
   const input=inputs[0], output=outputs[0];
   // Any valid frame can confirm an Open FW trial in main.c. Do not send even a status query.
-  if ([input,output].some(p=>/open|brk50/i.test(p.name))) return {mode:'open-port'};
+  if ([input,output].some(p=>/open|brk50/i.test(p.name) || /gp-50 open|brk50/i.test(p.manufacturer)))
+    return {mode:'open-port'};
   const base=p=>p.name.split(':')[0].replace(/\s+(?:MIDI\s+)?(?:in|out)\s*\d*$/i,'').trim().toLowerCase();
   if (base(input) !== base(output) ||
       (input.manufacturer && output.manufacturer && input.manufacturer !== output.manufacturer))
@@ -189,10 +190,12 @@ const word = n => [n&255,(n>>>8)&255,(n>>>16)&255,n>>>24];
 // Computed with Python tools/gp50_flash.run_session, intercepted by a fake loader.
 const expected = {
   [LAB]:'b99c39d7c2238f5b07e2ecf840e33b85715a0803cb1e08beef98d2f2820ec6e4',
-  [V105]:'cc9e1ca500a09a56d9946daf10116331f8d30b2e207dca4db7ace4231e686203'
+  [V105]:'cc9e1ca500a09a56d9946daf10116331f8d30b2e207dca4db7ace4231e686203',
+  [V110]:'172974e3ade465fdb950b39f4a3e2e6b96292330bea25d58c552e4b0d8dd4ef8'
 };
 export async function rehearse(image) {
-  if (!Object.hasOwn(expected,image.hash)) throw new Error('Для 1.1.0 доступна только проверка файла.');
+  if (!Object.hasOwn(expected,image.hash) || !Array.isArray(image.sections))
+    throw new Error('Сначала проверьте файл прошивки.');
   const selected=image.sections.filter(s=>s.id===0x63 || s.id===0x62);
   if (selected.length!==2 || selected[0].id!==0x63 || selected[1].id!==0x62)
     throw new Error('Нужны DSP и контроллер в правильном порядке.');
@@ -215,4 +218,14 @@ export async function rehearse(image) {
   const hash=await digest(wire.subarray(0,offset));
   if (hash!==expected[image.hash]) throw new Error('Последовательность пакетов отличается от контрольной.');
   return {frames,bytes:offset,hash,plan};
+}
+
+// Compare the two streams independently. The simulated loader and PCM tests
+// live in tools/gp50_roundtrip.py. Never put wire bytes into the report.
+export async function rehearseReturn(stock,lab) {
+  if (stock.hash!==V110 || lab.hash!==LAB) throw new Error('Нужны Valeton 1.1.0 и контрольная BRK50.');
+  const forward=await rehearse(lab);
+  const restore=await rehearse(stock);
+  return {simulationOnly:true,hardwareWrite:false,physicalRestoreVerified:false,
+          labBin:LAB,stockBin:V110,forward,restore};
 }

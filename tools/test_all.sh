@@ -37,6 +37,7 @@ run "1.0 firmwares still build and run" tools/test_compat.sh
 FL=$( [ -d docs/flasher/test ] && echo docs/flasher || echo web/flasher )
 if command -v node >/dev/null; then run "web flasher" sh -c "cd $FL && node --test test/flasher.test.mjs test/catalog.test.mjs"; else echo "skip web flasher (no node)"; fi
 run "GP-50 portable page is current" python3 tools/gp50_portable.py --check
+run "GP-50 offline recovery replay" python3 tools/test_gp50_roundtrip.py
 if command -v node >/dev/null && node -e 'process.exit(+process.versions.node.split(".")[0] < 22 ? 1 : 0)'; then
   run "GP-50 packet simulation and MIDI status" node --test tools/test_gp50_page.mjs
   run "BRK50 WebAssembly" node firmwares/brk50/test/web.mjs

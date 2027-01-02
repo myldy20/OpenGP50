@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0c1116">
 <meta name="color-scheme" content="dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; img-src data:; frame-src 'self'; script-src 'wasm-unsafe-eval' 'sha256-e+e0Dzp3y8AIIhli12kt0w324A8cC0bEJ5r0xsQi/qw=' 'sha256-P6SX4vzlfU9TiZ6zs5NMa/uGwNCxc+XNLSw7vRtDKTc='; style-src 'sha256-3CuSSwTNPng3vR3PN26e0gi15c8m5SY4WP+XrU6UIO4=' 'sha256-MbW70sleXNS3y/TYuCfiBIdBX4pLJRvXgLC5f6nE7G8=' 'unsafe-hashes' 'sha256-XcITLbprUfrSo71kAoyzEPTQ2C74tKywni3LOlKI9xc='">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; img-src data:; frame-src 'self'; script-src 'wasm-unsafe-eval' 'sha256-Sv7nqPpYMZuopD/idcJ/+rZ2L92fIrFin8FBwI6yI6M=' 'sha256-P6SX4vzlfU9TiZ6zs5NMa/uGwNCxc+XNLSw7vRtDKTc='; style-src 'sha256-64kX6UcZ8ZYjJFQWk0Re5apPGKmNZV0B7lBexbBvHYU=' 'sha256-MbW70sleXNS3y/TYuCfiBIdBX4pLJRvXgLC5f6nE7G8=' 'unsafe-hashes' 'sha256-XcITLbprUfrSo71kAoyzEPTQ2C74tKywni3LOlKI9xc='">
 <title>OpenGP50 · Проверка прошивки Valeton GP-50</title>
 <style>:root{color-scheme:dark;--bg:#0d1218;--card:#171e27;--hint:#a5b3c4;--text:#edf3f8;--line:#2a3541;--accent:#75eac7;--mono:ui-monospace,"SFMono-Regular",Consolas,monospace}
 *{box-sizing:border-box}
@@ -79,6 +79,15 @@ code{overflow-wrap:anywhere}
 .bank progress{width:100%;height:8px;margin-top:16px;accent-color:var(--accent)}
 .bank progress:not([hidden]){display:block}
 .bank button{flex:1 1 auto}
+#recovery h3{margin-top:20px;padding-top:18px;border-top:1px solid var(--line);font-size:16px}
+#route{padding:0;list-style:none;counter-reset:stage;margin:14px 0}
+#route li{counter-increment:stage;display:flex;align-items:center;gap:10px;font-size:14px;color:var(--hint)}
+#route li+li{margin-top:8px}
+#route li:before{content:counter(stage);display:grid;place-items:center;border-radius:50%;width:23px;height:23px;font:12px var(--mono);border:1px solid #495668}
+#route li[aria-current]{color:var(--text);font-weight:600}
+#route li[aria-current]:before{color:var(--accent);border-color:var(--accent)}
+#route li.good:before{content:'✓';color:#132920;background:var(--accent);border-color:var(--accent)}
+#route-status:empty,#recovery-sim:empty{display:none}
 .sound{color:var(--text);gap:14px;padding:20px 23px}
 .sound span{margin-left:auto;color:var(--accent)}
 .sound svg{width:36px;flex:none;fill:var(--accent)}
@@ -114,7 +123,7 @@ footer button{min-height:38px;font-size:13px;padding:9px 13px}
   <a class="link" href="https://github.com/myldy20/OpenGP50">GitHub <svg class="ext" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M3 2h7v7"/></svg></a>
 </nav></header>
 <main>
-  <section class="intro"><div class="eyebrow"><span class="led"></span> VALETON GP-50 <span class="sep">/</span> LAB 02</div>
+  <section class="intro"><div class="eyebrow"><span class="led"></span> VALETON GP-50 <span class="sep">/</span> LAB 03</div>
     <h1>Проверка прошивки</h1>
     <p>Проверьте файл, подключите педаль или сохраните пресеты. Всё работает в браузере.</p>
   </section>
@@ -170,6 +179,29 @@ footer button{min-height:38px;font-size:13px;padding:9px 13px}
       <button id="probe">Проверить подключение</button>
       <details><summary>Что проверяет эта кнопка?</summary>
         <p>Один запрос режима 12 30. Ответ различает заводскую программу и загрузчик. Версия считывается отдельно при копировании пресетов. Для порта Open FW запрос отключён, чтобы не подтвердить пробный запуск. Web MIDI не проверяет USB VID/PID.</p>
+      </details>
+    </section>
+    <section class="box bank" id="recovery">
+      <div class="title"><h2>Проверка возврата</h2><span class="tag">1.1.0</span></div>
+      <p>Скачайте <a id="valeton-110" target="_blank" rel="noopener noreferrer">заводскую 1.1.0</a> и выберите ZIP или BIN. Страница проверит оба потока данных в памяти компьютера.</p>
+      <div class="bank-actions"><button id="recovery-file">Выбрать прошивку 1.1.0</button></div>
+      <p id="recovery-sim" role="status"></p>
+      <h3>Проверка режимов по USB</h3>
+      <ol id="route">
+        <li aria-current="step">Обычный режим</li>
+        <li>Загрузчик</li>
+        <li>Снова Valeton 1.1.0</li>
+      </ol>
+      <p id="route-hint">Закройте Valeton Suite. Подключите одну включённую GP-50 по USB. Оставьте эту вкладку открытой на всех трёх шагах.</p>
+      <p id="route-status" role="status"></p>
+      <div class="bank-actions">
+        <button class="primary" id="route-next">Считать версию</button>
+        <button id="route-reset" hidden>Начать заново</button>
+      </div>
+      <details><summary>Как проходит тест?</summary>
+        <p>Вы переключаете режимы вручную. Страница читает версию, флаг правок и списки пресетов, IR и SnapTone. В загрузчике запрашивается только режим. Команд записи, сброса и перезагрузки нет.</p>
+        <p>Порядок входа описан в <a href="https://sfranjou.com/gp50/#recovery" target="_blank" rel="noopener noreferrer">проекте Peppercorn</a>. Выход из режима без обновления на вашей педали ещё не проверен. При любой активной записи не отключайте питание и USB.</p>
+        <p>Web MIDI не подтверждает физическую идентичность устройства. Тест не проверяет стирание, восстановление прошивки или содержимое пользовательских файлов.</p>
       </details>
     </section>
     <a class="sound box" href="lab.html"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19"/><path d="M16 12v16l13-8Z"/></svg><div><h2>Послушать BRK50</h2><p>Twin, Break, Echo и Cali на своей записи</p></div><span><svg class="ext" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M3 2h7v7"/></svg></span></a>
@@ -509,6 +541,9 @@ async function inspect(file) {
   if (compressed && (hash !== V110 || u32(a,base) !== size)) bad('Сжатый BIN отличается от заводского 1.1.0.');
   const payload = compressed ? lzo1x(a.subarray(base+4),size) : a.subarray(base);
   if (payload.length !== size) bad('Ошибка длины блока данных.');
+  // The independent Python replay unpacks the same stock file with lzokay.
+  if (hash===V110 && await digest(payload)!=='f98afe583961eb8a883785d139daff88eb0b34a2a5a16b13d5f5654fbb1a5afd')
+    bad('Результат распаковки 1.1.0 отличается от контрольного.');
   let cursor = 0;
   const sections = entries.map(([id,address,title],i) => {
     const j = 56+16*i, crc = u16(a,j), len = u32(a,j+12);
@@ -629,7 +664,8 @@ async function withStockReader(access,task,signal,timeout=2600) {
   }
   const input=inputs[0], output=outputs[0];
   // Any valid frame can confirm an Open FW trial in main.c. Do not send even a status query.
-  if ([input,output].some(p=>/open|brk50/i.test(p.name))) return {mode:'open-port'};
+  if ([input,output].some(p=>/open|brk50/i.test(p.name) || /gp-50 open|brk50/i.test(p.manufacturer)))
+    return {mode:'open-port'};
   const base=p=>p.name.split(':')[0].replace(/\s+(?:MIDI\s+)?(?:in|out)\s*\d*$/i,'').trim().toLowerCase();
   if (base(input) !== base(output) ||
       (input.manufacturer && output.manufacturer && input.manufacturer !== output.manufacturer))
@@ -714,10 +750,12 @@ const word = n => [n&255,(n>>>8)&255,(n>>>16)&255,n>>>24];
 // Computed with Python tools/gp50_flash.run_session, intercepted by a fake loader.
 const expected = {
   [LAB]:'b99c39d7c2238f5b07e2ecf840e33b85715a0803cb1e08beef98d2f2820ec6e4',
-  [V105]:'cc9e1ca500a09a56d9946daf10116331f8d30b2e207dca4db7ace4231e686203'
+  [V105]:'cc9e1ca500a09a56d9946daf10116331f8d30b2e207dca4db7ace4231e686203',
+  [V110]:'172974e3ade465fdb950b39f4a3e2e6b96292330bea25d58c552e4b0d8dd4ef8'
 };
 async function rehearse(image) {
-  if (!Object.hasOwn(expected,image.hash)) throw new Error('Для 1.1.0 доступна только проверка файла.');
+  if (!Object.hasOwn(expected,image.hash) || !Array.isArray(image.sections))
+    throw new Error('Сначала проверьте файл прошивки.');
   const selected=image.sections.filter(s=>s.id===0x63 || s.id===0x62);
   if (selected.length!==2 || selected[0].id!==0x63 || selected[1].id!==0x62)
     throw new Error('Нужны DSP и контроллер в правильном порядке.');
@@ -740,6 +778,16 @@ async function rehearse(image) {
   const hash=await digest(wire.subarray(0,offset));
   if (hash!==expected[image.hash]) throw new Error('Последовательность пакетов отличается от контрольной.');
   return {frames,bytes:offset,hash,plan};
+}
+
+// Compare the two streams independently. The simulated loader and PCM tests
+// live in tools/gp50_roundtrip.py. Never put wire bytes into the report.
+async function rehearseReturn(stock,lab) {
+  if (stock.hash!==V110 || lab.hash!==LAB) throw new Error('Нужны Valeton 1.1.0 и контрольная BRK50.');
+  const forward=await rehearse(lab);
+  const restore=await rehearse(stock);
+  return {simulationOnly:true,hardwareWrite:false,physicalRestoreVerified:false,
+          labBin:LAB,stockBin:V110,forward,restore};
 }
 
 // GP-50 saved slots 00–99. Only the local ZIP contains names, settings or preset data.
@@ -896,24 +944,105 @@ async function backupPresets(access,{signal,progress=()=>{}}={}) {
   return archive;
 }
 
+// Manually restarted pedal. No update commands, port identifiers or raw catalogs in JSON.
+
+function recoveryCheck() {
+  const report={stage:'before',identityVerified:false,physicalRestoreVerified:false};
+  let original, pending=false;
+
+  async function snapshot(read) {
+    const firmware=versionRecord(await read(0x10));
+    if (firmware!=='1.1.0') return {firmware};
+    const edits=await read(0x45);
+    if (edits[0]>1) throw new Error('Не удалось проверить несохранённые изменения.');
+    if (edits[0]) return {firmware,unsaved:true};
+    // Only the catalogs are compared, not actual preset parameters, IR or model contents.
+    const lists=[await read(0x40),await read(0x20),await read(0x24)];
+    for (let slot=0;slot<100;slot++) {
+      const pos=20*slot;
+      if (lists[0][pos]!==slot || lists[0][pos+1] || lists[0][pos+2] || lists[0][pos+3])
+        throw new Error('Ошибка нумерации пресетов.');
+    }
+    return {firmware,unsaved:false,lists};
+  }
+
+  async function check(access) {
+    const stage=report.stage;
+    if (pending || !['before','loader','after'].includes(stage))
+      throw new Error('Проверка уже выполняется или завершена.');
+    pending=true;
+    delete report.last;
+    try {
+      // For the middle step even a stock response must not trigger any further requests.
+      const {mode,result}=await withStockReader(access,stage==='loader' ? undefined : snapshot);
+      const observation={time:new Date().toISOString(),mode};
+      report.last=observation;
+      if (mode==='open-port') throw new Error('Обнаружена Open FW. Запросы не отправлялись.');
+      if (stage==='loader') {
+        if (mode!=='loader') throw new Error('Ответила обычная программа. Вход в загрузчик не подтверждён.');
+        report.stage='after';
+      } else {
+        if (mode!=='stock') throw new Error('Ответил загрузчик. Нужен обычный режим Valeton.');
+        const {firmware,unsaved,lists}=result;
+        Object.assign(observation,{firmware,unsaved});
+        if (firmware!=='1.1.0') throw new Error('Получена версия '+firmware+'. Для этого теста нужна 1.1.0.');
+        if (unsaved) throw new Error('Есть несохранённые правки. Сохраните их до выключения педали.');
+        if (stage==='before') {
+          original=lists;
+          report.stage='loader';
+        } else {
+          const [presets,ir,snapTone]=lists.map((list,i)=>list.length===original[i].length &&
+            list.every((byte,j)=>byte===original[i][j]));
+          report.catalogMatch={presets,ir,snapTone};
+          report.stage=presets && ir && snapTone ? 'done' : 'changed';
+          original=undefined;
+        }
+      }
+      report[stage]=observation;
+      delete report.last;
+      return observation;
+    } finally { pending=false; }
+  }
+  return {report,check};
+}
+
 
 const $ = id => document.getElementById(id);
 const fmt = n => n.toLocaleString('ru-RU');
 const hex = n => n.toString(16).padStart(4,'0').toUpperCase();
 let current, generation=0, running=false;
-const report={version:2, hardwareWrite:false};
+const report={version:3, hardwareWrite:false};
 
 function message(id,text,style='') {
   $(id).textContent=text;
   $(id).className=style;
 }
 function updateSave() {
-  $('save').disabled = !(report.file || report.usb || report.backup) || running;
+  $('save').disabled = !(report.file || report.usb || report.backup || report.recovery) || running || simulating;
 }
 
+async function readLab() {
+  let bytes;
+  if ($('embedded-example')) {
+    const fixture=Uint8Array.from(atob($('embedded-example').textContent),c=>c.charCodeAt(0));
+    bytes=await inflate(fixture,'gzip',105036);
+  } else {
+    const response=await fetch('./brk50.fixture.gz');
+    if (!response.ok) throw new Error('Пример не загрузился. Обновите страницу.');
+    const data=new Uint8Array(await response.arrayBuffer());
+    // Some static site hosts apply Content-Encoding: gzip to .gz resources.
+    bytes=data[0]===0x1f ? await inflate(data,'gzip',105036) : data;
+  }
+  const image=await inspect(bytes);
+  if (image.hash!==LAB) throw new Error('Файл примера не совпадает со сборкой BRK50.');
+  return image;
+}
+
+let simulating=false;
 async function loadFile(file) {
   const version=++generation;
   current=null;
+  simulating=false;
   delete report.file;
   delete report.simulation;
   updateSave();
@@ -922,23 +1051,10 @@ async function loadFile(file) {
   $('file-label').textContent = file ? file.name : 'BRK50 · пример из проекта';
   message('feedback','Проверка файла…');
   message('stream','');
+  message('recovery-sim',file?'Проверка файла…':'');
   try {
-    let bytes;
-    if (file) {
-      if (file.size>MAX_FILE) throw new Error('Файл больше 8 МиБ.');
-      bytes=new Uint8Array(await file.arrayBuffer());
-    } else if ($('embedded-example')) {
-      const fixture=Uint8Array.from(atob($('embedded-example').textContent),c=>c.charCodeAt(0));
-      bytes=await inflate(fixture,'gzip',105036);
-    } else {
-      const response=await fetch('./brk50.fixture.gz');
-      if (!response.ok) throw new Error('Пример не загрузился. Обновите страницу.');
-      const data=new Uint8Array(await response.arrayBuffer());
-      // Some static site hosts apply Content-Encoding: gzip to .gz resources.
-      bytes=data[0]===0x1f ? await inflate(data,'gzip',105036) : data;
-    }
-    const image=await inspect(bytes);
-    if (!file && image.hash!==LAB) throw new Error('Файл примера не совпадает со сборкой BRK50.');
+    if (file && file.size>MAX_FILE) throw new Error('Файл больше 8 МиБ.');
+    const image=file ? await inspect(new Uint8Array(await file.arrayBuffer())) : await readLab();
     if (generation!==version) return;
     current=image;
     const {name,compressed,hash,size,bytes:binBytes,sections}=image;
@@ -954,21 +1070,26 @@ async function loadFile(file) {
     $('sha').textContent=hash;
     $('format').textContent=compressed?'HTFW · LZO':'HTFW';
     $('note').textContent=hash===V110
-      ? 'В 1.1.0 изменились размер DSP и состав данных. Сценарий восстановления 1.0.5 к ней не подходит.'
+      ? 'Симуляция сравнивает пакеты BRK50 и возврата на 1.1.0. Меняются только программы DSP и контроллера в виртуальном устройстве.'
       : hash===LAB ? 'Лабораторная сборка. Можно сверить пакетную передачу с эталоном без подключения педали.'
       : 'Симуляция восстановления 1.0.5 охватывает только программы DSP и контроллера. Три секции данных остаются без изменений.';
-    $('simulate').hidden=hash===V110;
+    $('simulate').textContent=hash===V110?'Повторить симуляцию':'Проверить пакеты без педали';
     $('simulate').disabled=false;
     $('details').hidden=false;
+    if (hash===V110) await simulate();
+    else if (file) message('recovery-sim','Выбран другой образ. Для проверки возврата нужна заводская 1.1.0.','error');
   } catch (err) {
     if (generation!==version) return;
     current=null;
     report.file={error:err.message};
     message('feedback',err.message,'error');
+    message('recovery-sim',err.message,'error');
   }
   updateSave();
 }
 $('choose').onclick=()=>$('file').click();
+$('recovery-file').onclick=$('choose').onclick;
+$('valeton-110').href=document.querySelector('footer a[href*="gp-50-firmware-v1-1-0"]').href;
 $('file').onchange=e=>{
   const file=e.target.files[0]; e.target.value='';
   if (file) loadFile(file);
@@ -980,33 +1101,54 @@ for (const type of ['dragover','dragleave','drop']) $('drop').addEventListener(t
   $('drop').classList.toggle('drag',type==='dragover');
   if (type==='drop' && e.dataTransfer.files.length===1) loadFile(e.dataTransfer.files[0]);
   else if(type==='drop') {
-    ++generation; current=null; delete report.file; delete report.simulation;
+    ++generation; current=null; simulating=false; delete report.file; delete report.simulation;
+    message('recovery-sim','');
     $('details').hidden=true; $('file-label').textContent='Перетащите файл сюда';
     $('drop').classList.remove('compact');
     message('feedback','Выберите один файл.','error'); updateSave();
   }
 });
-$('simulate').onclick=async()=>{
+async function simulate() {
   const image=current;
-  if (!image) return;
+  if (!image || simulating) return;
+  simulating=true;
+  delete report.simulation;
+  updateSave();
   $('simulate').disabled=true;
+  const pair=image.hash===V110;
+  if (pair) message('recovery-sim','Сверяем оба потока данных…');
   message('stream','Сравнение пакетов…');
   try {
-    const result=await rehearse(image);
+    const result=pair ? await rehearseReturn(image,await readLab()) : await rehearse(image);
     if (current!==image) return;
     report.simulation=result;
-    message('stream','Совпадение с эталоном — '+fmt(result.frames)+' из '+fmt(result.frames)+'. В педаль отправлено 0 байт.','good');
+    if (pair) {
+      const note='Оба потока совпали с эталонами. BRK50 — '+fmt(result.forward.frames)+
+        ' кадров, возврат на 1.1.0 — '+fmt(result.restore.frames)+'. Записи на педаль не было.';
+      message('stream',note,'good');
+      message('recovery-sim',note,'good');
+    } else message('stream','Совпадение с эталоном — '+fmt(result.frames)+' из '+fmt(result.frames)+'. В педаль отправлено 0 байт.','good');
   } catch(err) {
-    if (current===image) message('stream',err.message,'error');
+    if (current===image) {
+      message('stream',err.message,'error');
+      if (pair) message('recovery-sim',err.message,'error');
+    }
   } finally {
-    if (current===image) $('simulate').disabled=false;
+    if (current===image) {
+      simulating=false;
+      $('simulate').disabled=false;
+      updateSave();
+    }
   }
-};
+}
+$('simulate').onclick=simulate;
 
 function setBusy(value) {
   running=value;
   $('probe').disabled=value;
   $('backup-start').disabled=value;
+  $('route-next').disabled=value;
+  $('route-reset').disabled=value;
   updateSave();
 }
 function midiAccess() {
@@ -1026,6 +1168,66 @@ function recordMode(mode) {
     'open-port':'Обнаружен порт Open FW. Запрос не отправлялся, чтобы не подтверждать пробный запуск.'
   }[mode],'good');
 }
+
+const firstHint=$('route-hint').textContent;
+let route=recoveryCheck();
+function showRoute() {
+  const stage=route.report.stage;
+  const actions={
+    before:['Считать версию',firstHint],
+    loader:['Проверить загрузчик','Убавьте громкость. Отключите USB и внешний блок питания, выключите GP-50. Зажмите оба футсвитча A и B и нажмите ручку PARA. Удерживая все три, подключите штатный адаптер 9 В. Когда появится Firmware Update/Restore, отпустите кнопки и подключите USB. Обновление не запускайте.'],
+    after:['Проверить возврат','Если обновление не запускалось и экран предлагает перезапуск, следуйте подсказке на нём. Включите GP-50 без зажатых кнопок и проверьте обычный режим по USB. Если идёт запись, не прерывайте её. При проблемах сохраните отчёт.'],
+    done:['','Скачайте отчёт JSON. Он подтверждает смену режимов. Восстановление прошивки на устройстве не проверялось.'],
+    changed:['','Скачайте отчёт JSON и сохраните старую копию банка. Проверьте, что подключена та же GP-50.']
+  };
+  const [label,hint]=actions[stage];
+  const step=['before','loader','after','done','changed'].indexOf(stage);
+  document.querySelectorAll('#route li').forEach((li,i)=>{
+    li.className=i===2 && stage==='changed'?'error':i<step?'good':'';
+    if (i===step) li.setAttribute('aria-current','step');
+    else li.removeAttribute('aria-current');
+  });
+  $('route-next').textContent=label;
+  $('route-next').hidden=!label;
+  $('route-reset').hidden=stage==='before';
+  $('route-hint').textContent=hint;
+}
+$('route-reset').onclick=()=>{
+  if (running) return;
+  route=recoveryCheck();
+  delete report.recovery;
+  message('route-status','');
+  showRoute();
+  updateSave();
+};
+$('route-next').onclick=async()=>{
+  if (running) return;
+  setBusy(true);
+  report.recovery=route.report;
+  delete route.report.error;
+  delete route.report.last;
+  message('route-status','Ждём ответ GP-50…');
+  try {
+    const seen=await route.check(await midiAccess());
+    recordMode(seen.mode);
+    report.usb={...seen};
+    const notes={
+      loader:'По USB прочитана Valeton 1.1.0. Несохранённых правок нет.',
+      after:'Загрузчик ответил. Страница отправила только запрос режима.',
+      done:'Снова 1.1.0. Списки пресетов, IR и SnapTone совпали.',
+      changed:'Снова 1.1.0, но списки слотов отличаются.'
+    };
+    showRoute();
+    message('route-status',notes[route.report.stage],route.report.stage==='changed'?'error':'good');
+  } catch(err) {
+    const reason=problem(err);
+    route.report.error=reason;
+    report.usb=route.report.last || {time:new Date().toISOString(),error:reason};
+    $('usb-state').textContent='ПРОВЕРЬТЕ';
+    message('usb',reason,'error');
+    message('route-status',reason+' Шаг не засчитан. Можно сохранить отчёт JSON.','error');
+  } finally { setBusy(false); }
+};
 
 $('probe').onclick=async()=>{
   if (running) return;

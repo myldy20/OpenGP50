@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {inflate, inspect, LAB, V105, V110} from '../docs/gp50/container.mjs';
-import {parseStatus, probe, rehearse} from '../docs/gp50/protocol.mjs';
+import {parseStatus, probe, rehearse, rehearseReturn} from '../docs/gp50/protocol.mjs';
+import {recoveryCheck} from '../docs/gp50/recovery.mjs';
 const root = new URL('../',import.meta.url);
 const raw = await inflate(readFileSync(new URL('docs/gp50/brk50.fixture.gz',root)), 'gzip', 105036);
 const hex = s => Uint8Array.from(Buffer.from(s,'hex'));
@@ -45,6 +46,10 @@ test('wrong model, broken CRC, bad addresses, truncation, unrecognised hash and 
   await assert.rejects(inspect(hex('504b0304')));
   await assert.rejects(inspect(readFileSync(new URL('docs/flasher/firmware/GP-5_tremolo.bin',root))),/модель/);
   await assert.rejects(rehearse({hash:V110}));
+  const lab=await inspect(raw);
+  await assert.rejects(rehearseReturn(lab,lab));
+  await assert.rejects(rehearseReturn({hash:V110},lab));
+  await assert.rejects(rehearseReturn({...lab,hash:V110},lab),/отличается/);
 });
 test('reply requires exact length, valid nibbles, command, index and CRC',()=>{
   assert.equal(parseStatus(stock),'stock');
@@ -89,6 +94,10 @@ test('never confirm an Open FW trial, never probe ambiguous ports, GP-5 or Bluet
   t.access.inputs.set('two',fixture().input);
   await assert.rejects(probe(t.access));
   assert.equal(t.sent.length,0);
+  const renamed=fixture();
+  renamed.input.manufacturer='GP-50 Open';
+  assert.equal((await probe(renamed.access)).mode,'open-port');
+  assert.equal(renamed.sent.length,0);
   const race=fixture();
   race.output.open=async()=>{race.input.state='disconnected';};
   await assert.rejects(probe(race.access)); assert.equal(race.sent.length,0);
@@ -99,7 +108,19 @@ for (const [env,hash] of [['GP50_105',V105],['GP50_110',V110]]) {
     assert.equal(image.hash,hash);
     assert.equal(image.sections.length,5);
     if(hash===V105) assert.equal((await rehearse(image)).frames,76049);
-    else await assert.rejects(rehearse(image));
+    else {
+      const result=await rehearseReturn(image,await inspect(raw));
+      assert.equal(result.forward.frames,5532);
+      assert.equal(result.restore.frames,77670);
+      assert.equal(result.restore.bytes,3727948);
+      assert.deepEqual(result.restore.plan.map(p=>p.packets),[2550,75113]);
+      assert.equal(result.simulationOnly,true);
+      assert.equal(result.physicalRestoreVerified,false);
+      assert.equal(result.hardwareWrite,false);
+      assert.equal(image.compressed,true);
+      image.sections[3].data[100]^=1;
+      await assert.rejects(rehearse(image),/отличается/);
+    }
   });
 }
 
@@ -225,4 +246,89 @@ test('cancel from the progress UI stops any further MIDI traffic',async t=>{
   }}),{name:'AbortError'});
   assert.equal(f.sent.length,8);
   assert.ok(f.input.closed && f.output.closed);
+});
+
+const routeWire=JSON.parse(execFileSync('python3',['-c',`
+import json,sys
+sys.path.insert(0,'tools')
+from gp5_proto import build_sysex as f
+def request(selector):
+    return f(1,0,bytes([0x12,selector])).hex()
+def packet(body):
+    return f(1,0,bytes.fromhex(body)).hex()
+print(json.dumps(dict(read=[request(i) for i in [0x30,0x10,0x45,0x40,0x20,0x24]],
+                      clean=packet("124500"),other=packet("12100101040005000101"),
+                      changed=f(18,0,bytes.fromhex("122001")+bytes(16)).hex())))
+`],{cwd:root,encoding:'utf8'}));
+
+// Each click sees newly enumerated ports. Only whitelisted read requests have replies.
+function routeDevice(fault) {
+  const f=fixture();
+  f.output.send=bytes=>{
+    const request=Buffer.from(bytes).toString('hex');
+    const index=f.sent.length;
+    f.sent.push(request);
+    assert.equal(request,routeWire.read[index]);
+    if (fault==='unplug' && index===3) {
+      f.input.state='disconnected';
+      f.access.dispatchEvent(new Event('statechange'));
+      return;
+    }
+    const answers=index===0 ? [stock] : bankWire[request].map(hex);
+    if (index===2 && fault!=='edits') answers[0]=hex(routeWire.clean);
+    if (index===1 && fault==='version') answers[0]=hex(routeWire.other);
+    if (index===4 && fault==='changed') answers[0]=hex(routeWire.changed);
+    for (const data of answers) f.input.dispatchEvent(Object.assign(new Event('midimessage'),{data}));
+  };
+  return f;
+}
+
+for (const changed of [false,true]) test('recovery: stock, loader, stock, catalog changed='+changed,async t=>{
+  const {check,report}=recoveryCheck();
+  const timer=globalThis.setTimeout;
+  t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>timer(fn,ms===120 ? 0 : ms,...args));
+  const first=routeDevice();
+  const pending=check(first.access);
+  await assert.rejects(check(first.access),/выполняется/);
+  await pending;
+  assert.equal(report.stage,'loader');
+  const wrong=fixture();
+  await assert.rejects(check(wrong.access),/обычная/);
+  assert.equal(report.stage,'loader');
+  const mid=fixture('GP-50',loader);
+  await check(mid.access);
+  assert.equal(report.stage,'after');
+  const again=fixture('GP-50',loader);
+  await assert.rejects(check(again.access),/загрузчик/);
+  const last=routeDevice(changed?'changed':undefined);
+  await check(last.access);
+  for (const port of [first,wrong,mid,again,last]) {
+    assert.ok(port.input.closed && port.output.closed);
+    assert.deepEqual(port.sent,port===first || port===last ? routeWire.read : routeWire.read.slice(0,1));
+  }
+  assert.deepEqual([report.before.firmware,report.loader.mode,report.after.firmware],['1.1.0','loader','1.1.0']);
+  assert.equal(report.stage,changed?'changed':'done');
+  assert.deepEqual(report.catalogMatch,{presets:true,ir:!changed,snapTone:true});
+  assert.equal(report.physicalRestoreVerified,false);
+  assert.equal(report.identityVerified,false);
+  assert.doesNotMatch(JSON.stringify(report),/private asset|same name|lists|last/);
+  await assert.rejects(check(last.access),/завершена/);
+});
+
+test('recovery cannot advance on unsaved edits, wrong version, disconnect, ambiguous ports or open FW',async t=>{
+  const {check,report}=recoveryCheck();
+  const timer=globalThis.setTimeout;
+  t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>timer(fn,ms===120 ? 0 : ms,...args));
+  const ambiguous=fixture();
+  ambiguous.access.inputs.set('extra',fixture().input);
+  for (const [dev,n,re] of [
+    [routeDevice('edits'),3,/несохранённые/],[routeDevice('version'),2,/1\.0\.5/],
+    [routeDevice('unplug'),4,/портов/],[ambiguous,0,/одна/],
+    [fixture('GP-50 Open FW'),0,/Open FW/],[fixture('GP-50',loader),1,/загрузчик/]
+  ]) {
+    await assert.rejects(check(dev.access),re);
+    assert.equal(dev.sent.length,n);
+    assert.equal(report.stage,'before');
+    assert.ok(!report.before);
+  }
 });

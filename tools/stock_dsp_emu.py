@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Trace GP-5 V1.0.6 and GP-50 V1.0.5 stock DSP startup offline.
+"""Trace GP-5 V1.0.6 and GP-50 V1.0.5 / V1.1.0 stock DSP startup offline.
 
 Supply an official Valeton update (.bin or .zip). Needs Unicorn 2.1 or later.
 By default, stop reset before serial flash transactions and trace the UART and
@@ -11,7 +11,7 @@ Each MMIO value in the report is the last write to that address in its phase.
 """
 
 import argparse
-from collections import deque
+from collections import deque, namedtuple
 from hashlib import sha256
 import json
 from math import sin, tau
@@ -23,11 +23,15 @@ from gp5_proto import crc8
 import htfw
 
 
+Profile = namedtuple("Profile", "model checkpoint uart audio loop version i2c")
+# Only execute the known DSP binaries. Pin the call sites for each version.
 STOCK = {
-    "GP-5": ("f829cefa988aaf0dcc534951f118192d5af9387c331df60f269ef74b982fc67e",
-             0x845c, 0x5bfc, 0x57d0),
-    "GP-50": ("89ed48f61bb263d614d34d26b4e0295f234f9a15f95b756d4ad9b486fbd29008",
-              0x8f76, 0x5f24, 0x5670),
+    "f829cefa988aaf0dcc534951f118192d5af9387c331df60f269ef74b982fc67e":
+        Profile("GP-5", 0x845C, 0x5BFC, 0x57D0, 0x846A, 0x01010006, None),
+    "89ed48f61bb263d614d34d26b4e0295f234f9a15f95b756d4ad9b486fbd29008":
+        Profile("GP-50", 0x8F76, 0x5F24, 0x5670, 0x8F82, 0x01010005, (0x7968, 0x7A12, 0x7A94)),
+    "9c0b735e945fce6f9aceee8b0639cb5411486105f1e5ee78003af127aa9aef85":
+        Profile("GP-50", 0x943A, 0x63E8, 0x5B04, 0x9446, 0x01010100, (0x7E2C, 0x7ED6, 0x7F58)),
 }
 RETURN = 0x3000
 FACTORY_HASH = {
@@ -36,10 +40,16 @@ FACTORY_HASH = {
 }
 
 
+def profile_for(model, section):
+    profile = STOCK.get(sha256(section).hexdigest())
+    if not profile or profile.model != model:
+        raise ValueError(f"unrecognized {model} DSP section")
+    return profile
+
+
 def stock_section(path):
     model, section = htfw.read_section(path, 0x63)
-    if model not in STOCK or sha256(section).hexdigest() != STOCK[model][0]:
-        raise ValueError(f"unrecognized {model} DSP section")
+    profile_for(model, section)
     return model, section
 
 
@@ -87,6 +97,9 @@ def replay_uart(path, requests):
 
 
 def trace(model, section, factory_data=None, uart_request=None):
+    profile = profile_for(model, section)
+    if factory_data is not None and sha256(factory_data).hexdigest() != FACTORY_HASH[model]:
+        raise ValueError(f"unrecognized {model} factory data")
     from unicorn import Uc, UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_MEM_WRITE, UC_MODE_MCLASS, UC_MODE_THUMB
     from unicorn.arm_const import (
         UC_ARM_REG_CONTROL, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R1, UC_ARM_REG_SP,
@@ -106,18 +119,18 @@ def trace(model, section, factory_data=None, uart_request=None):
     cpu.mem_write(0xE000ED88, struct.pack("<I", 0xF00000))  # resident enables the FPU
     cpu.reg_write(UC_ARM_REG_CONTROL, 0)
     stack, reset = struct.unpack_from("<2I", section, 0x400)
-    _, checkpoint, uart, audio = STOCK[model]
+    checkpoint, uart, audio = profile.checkpoint, profile.uart, profile.audio
     writes, i2c = {}, []
 
     def write(_cpu, _access, address, _size, value, _data):
         writes[f"{address:#010x}"] = f"{value:#010x}"
 
     def bitbang(mu, pc, _size, _data):
-        if pc == 0x7968:
+        if pc == profile.i2c[0]:
             mu.reg_write(UC_ARM_REG_PC, mu.reg_read(UC_ARM_REG_LR))
-        elif pc == 0x7A12:
+        elif pc == profile.i2c[1]:
             i2c.append(bytearray())
-        elif pc == 0x7A94:
+        elif pc == profile.i2c[2]:
             i2c[-1].append(mu.reg_read(UC_ARM_REG_R1) & 0xFF)
 
     def run(start, end, count=500_000):
@@ -131,12 +144,12 @@ def trace(model, section, factory_data=None, uart_request=None):
     run(reset, checkpoint)
     boot_writes = dict(writes)
 
-    if model == "GP-50":
-        cpu.hook_add(UC_HOOK_CODE, bitbang, begin=0x7968, end=0x7A94)
+    if profile.i2c:
+        cpu.hook_add(UC_HOOK_CODE, bitbang, begin=profile.i2c[0], end=profile.i2c[2])
 
     if factory_data is not None:
         writes.clear()
-        checks = runtime(cpu, model, section, run, checkpoint, uart_request)
+        checks = runtime(cpu, profile, section, run, uart_request)
         return {"model": model, "reset_checkpoint": hex(checkpoint),
                 "boot": boot_writes, "runtime": writes, **checks,
                 "i2c_wire_bytes": [data.hex(" ") for data in i2c]}
@@ -154,15 +167,16 @@ def trace(model, section, factory_data=None, uart_request=None):
             "uart": uart_writes, "audio": audio_writes, "i2c_wire_bytes": [data.hex(" ") for data in i2c]}
 
 
-def runtime(cpu, model, section, run, checkpoint, uart_request):
+def runtime(cpu, profile, section, run, uart_request):
     from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
     from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1
 
+    model, main_loop, version = profile.model, profile.loop, profile.version
     if model == "GP-50":
-        uart, main_loop, rx_vector, version = 0x40006000, 0x8F82, 24, 0x01010005
+        uart, rx_vector = 0x40006000, 24
         delay_loops = (0x200002C8, 0x2000035A)
     else:
-        uart, main_loop, rx_vector, version = 0x40005000, 0x846A, 22, 0x01010006
+        uart, rx_vector = 0x40005000, 22
         delay_loops = (0x200002A0, 0x20000332)
     sfi = 0x40050000
     rx, tx = deque(), bytearray()
@@ -237,7 +251,7 @@ def runtime(cpu, model, section, run, checkpoint, uart_request):
     cpu.hook_add(UC_HOOK_MEM_READ, uart_read, begin=uart, end=uart + 0xC)
     cpu.hook_add(UC_HOOK_MEM_WRITE, uart_write, begin=uart, end=uart)
 
-    run(checkpoint, main_loop, 5_000_000)
+    run(profile.checkpoint, main_loop, 5_000_000)
     reply = exchange(uart_frame(struct.pack("<HHI", 0x6000, 8, 0)))
     if reply != uart_frame(struct.pack("<HHII", 0x6000, 12, 1, version)):
         raise ValueError(f"unexpected {model} UART version reply: {reply.hex(' ')}")
@@ -250,12 +264,13 @@ def runtime(cpu, model, section, run, checkpoint, uart_request):
     expect_ack(struct.pack("<HHII", 0x0002, 12, 0, 100))  # preset level
     expect_ack(struct.pack("<HHII", 0x0002, 12, 1, 120))  # BPM
     expect_ack(struct.pack("<HHI", 0x6003, 8, 3))         # run
-    peak = tone_replay(cpu, irq, step_main)
+    peak, pcm = tone_replay(cpu, irq, step_main)
     expect_ack(struct.pack("<HHIf", 0x1001, 12, 0, 0.0))
-    muted_peak = tone_replay(cpu, irq, step_main)
+    muted_peak, muted_pcm = tone_replay(cpu, irq, step_main)
     if peak < (1 << 20) or muted_peak > 1:
         raise ValueError(f"{model} audio level check failed: active {peak}, muted {muted_peak}")
-    return {**report, "audio_peak": peak, "muted_peak": muted_peak}
+    return {**report, "audio_peak": peak, "muted_peak": muted_peak,
+            "pcm_sha256": pcm, "muted_pcm_sha256": muted_pcm}
 
 
 def tone_replay(cpu, irq, step_main):
@@ -268,6 +283,7 @@ def tone_replay(cpu, irq, step_main):
         cpu.mem_write(address, struct.pack("<I", value))
 
     peak = 0
+    pcm = sha256()
     for block in range(100):
         in_a, in_b, out_l, out_r = (word(dma + off) for off in (0x14C, 0x16C, 0x108, 0x128))
         # Use the DMA descriptors so the stock code picks the buffer half.
@@ -287,12 +303,15 @@ def tone_replay(cpu, irq, step_main):
         irq(14)  # PendSV runs the stock audio block
         irq(15)  # advance the stock timer fixture
         step_main()
+        left = cpu.mem_read(out_l, 256)
+        right = cpu.mem_read(out_r, 256)
+        pcm.update(left)
+        pcm.update(right)
         if block >= 90:  # sample after the stock level ramp has settled
-            left = cpu.mem_read(out_l, 256)
-            if left != cpu.mem_read(out_r, 256):
+            if left != right:
                 raise ValueError("stock mono audio did not match on both outputs")
             peak = max(peak, max(map(abs, struct.unpack("<64i", left))))
-    return peak
+    return peak, pcm.hexdigest()
 
 
 def main():

@@ -6,7 +6,7 @@ const sameBytes=(a,b)=>a.length===b.length && a.every((v,i)=>v===b[i]);
 const numberLabel=i=>String(i).padStart(2,'0');
 const slotName=(buf,offset)=>String.fromCharCode(...buf.subarray(offset,offset+16)).split('\0')[0];
 
-function versionRecord(buf) {
+export function versionRecord(buf) {
   let found;
   for (let pos=0; pos<buf.length;) {
     if (pos+4>buf.length) throw new Error('Оборван заголовок настроек.');

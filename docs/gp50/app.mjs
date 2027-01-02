@@ -1,24 +1,44 @@
 import {inspect, LAB, V110, MAX_FILE, inflate} from './container.mjs';
-import {probe, rehearse} from './protocol.mjs';
+import {probe, rehearse, rehearseReturn} from './protocol.mjs';
 import {backupPresets} from './backup.mjs';
+import {recoveryCheck} from './recovery.mjs';
 
 const $ = id => document.getElementById(id);
 const fmt = n => n.toLocaleString('ru-RU');
 const hex = n => n.toString(16).padStart(4,'0').toUpperCase();
 let current, generation=0, running=false;
-const report={version:2, hardwareWrite:false};
+const report={version:3, hardwareWrite:false};
 
 function message(id,text,style='') {
   $(id).textContent=text;
   $(id).className=style;
 }
 function updateSave() {
-  $('save').disabled = !(report.file || report.usb || report.backup) || running;
+  $('save').disabled = !(report.file || report.usb || report.backup || report.recovery) || running || simulating;
 }
 
+async function readLab() {
+  let bytes;
+  if ($('embedded-example')) {
+    const fixture=Uint8Array.from(atob($('embedded-example').textContent),c=>c.charCodeAt(0));
+    bytes=await inflate(fixture,'gzip',105036);
+  } else {
+    const response=await fetch('./brk50.fixture.gz');
+    if (!response.ok) throw new Error('Пример не загрузился. Обновите страницу.');
+    const data=new Uint8Array(await response.arrayBuffer());
+    // Some static site hosts apply Content-Encoding: gzip to .gz resources.
+    bytes=data[0]===0x1f ? await inflate(data,'gzip',105036) : data;
+  }
+  const image=await inspect(bytes);
+  if (image.hash!==LAB) throw new Error('Файл примера не совпадает со сборкой BRK50.');
+  return image;
+}
+
+let simulating=false;
 async function loadFile(file) {
   const version=++generation;
   current=null;
+  simulating=false;
   delete report.file;
   delete report.simulation;
   updateSave();
@@ -27,23 +47,10 @@ async function loadFile(file) {
   $('file-label').textContent = file ? file.name : 'BRK50 · пример из проекта';
   message('feedback','Проверка файла…');
   message('stream','');
+  message('recovery-sim',file?'Проверка файла…':'');
   try {
-    let bytes;
-    if (file) {
-      if (file.size>MAX_FILE) throw new Error('Файл больше 8 МиБ.');
-      bytes=new Uint8Array(await file.arrayBuffer());
-    } else if ($('embedded-example')) {
-      const fixture=Uint8Array.from(atob($('embedded-example').textContent),c=>c.charCodeAt(0));
-      bytes=await inflate(fixture,'gzip',105036);
-    } else {
-      const response=await fetch('./brk50.fixture.gz');
-      if (!response.ok) throw new Error('Пример не загрузился. Обновите страницу.');
-      const data=new Uint8Array(await response.arrayBuffer());
-      // Some static site hosts apply Content-Encoding: gzip to .gz resources.
-      bytes=data[0]===0x1f ? await inflate(data,'gzip',105036) : data;
-    }
-    const image=await inspect(bytes);
-    if (!file && image.hash!==LAB) throw new Error('Файл примера не совпадает со сборкой BRK50.');
+    if (file && file.size>MAX_FILE) throw new Error('Файл больше 8 МиБ.');
+    const image=file ? await inspect(new Uint8Array(await file.arrayBuffer())) : await readLab();
     if (generation!==version) return;
     current=image;
     const {name,compressed,hash,size,bytes:binBytes,sections}=image;
@@ -59,21 +66,26 @@ async function loadFile(file) {
     $('sha').textContent=hash;
     $('format').textContent=compressed?'HTFW · LZO':'HTFW';
     $('note').textContent=hash===V110
-      ? 'В 1.1.0 изменились размер DSP и состав данных. Сценарий восстановления 1.0.5 к ней не подходит.'
+      ? 'Симуляция сравнивает пакеты BRK50 и возврата на 1.1.0. Меняются только программы DSP и контроллера в виртуальном устройстве.'
       : hash===LAB ? 'Лабораторная сборка. Можно сверить пакетную передачу с эталоном без подключения педали.'
       : 'Симуляция восстановления 1.0.5 охватывает только программы DSP и контроллера. Три секции данных остаются без изменений.';
-    $('simulate').hidden=hash===V110;
+    $('simulate').textContent=hash===V110?'Повторить симуляцию':'Проверить пакеты без педали';
     $('simulate').disabled=false;
     $('details').hidden=false;
+    if (hash===V110) await simulate();
+    else if (file) message('recovery-sim','Выбран другой образ. Для проверки возврата нужна заводская 1.1.0.','error');
   } catch (err) {
     if (generation!==version) return;
     current=null;
     report.file={error:err.message};
     message('feedback',err.message,'error');
+    message('recovery-sim',err.message,'error');
   }
   updateSave();
 }
 $('choose').onclick=()=>$('file').click();
+$('recovery-file').onclick=$('choose').onclick;
+$('valeton-110').href=document.querySelector('footer a[href*="gp-50-firmware-v1-1-0"]').href;
 $('file').onchange=e=>{
   const file=e.target.files[0]; e.target.value='';
   if (file) loadFile(file);
@@ -85,33 +97,54 @@ for (const type of ['dragover','dragleave','drop']) $('drop').addEventListener(t
   $('drop').classList.toggle('drag',type==='dragover');
   if (type==='drop' && e.dataTransfer.files.length===1) loadFile(e.dataTransfer.files[0]);
   else if(type==='drop') {
-    ++generation; current=null; delete report.file; delete report.simulation;
+    ++generation; current=null; simulating=false; delete report.file; delete report.simulation;
+    message('recovery-sim','');
     $('details').hidden=true; $('file-label').textContent='Перетащите файл сюда';
     $('drop').classList.remove('compact');
     message('feedback','Выберите один файл.','error'); updateSave();
   }
 });
-$('simulate').onclick=async()=>{
+async function simulate() {
   const image=current;
-  if (!image) return;
+  if (!image || simulating) return;
+  simulating=true;
+  delete report.simulation;
+  updateSave();
   $('simulate').disabled=true;
+  const pair=image.hash===V110;
+  if (pair) message('recovery-sim','Сверяем оба потока данных…');
   message('stream','Сравнение пакетов…');
   try {
-    const result=await rehearse(image);
+    const result=pair ? await rehearseReturn(image,await readLab()) : await rehearse(image);
     if (current!==image) return;
     report.simulation=result;
-    message('stream','Совпадение с эталоном — '+fmt(result.frames)+' из '+fmt(result.frames)+'. В педаль отправлено 0 байт.','good');
+    if (pair) {
+      const note='Оба потока совпали с эталонами. BRK50 — '+fmt(result.forward.frames)+
+        ' кадров, возврат на 1.1.0 — '+fmt(result.restore.frames)+'. Записи на педаль не было.';
+      message('stream',note,'good');
+      message('recovery-sim',note,'good');
+    } else message('stream','Совпадение с эталоном — '+fmt(result.frames)+' из '+fmt(result.frames)+'. В педаль отправлено 0 байт.','good');
   } catch(err) {
-    if (current===image) message('stream',err.message,'error');
+    if (current===image) {
+      message('stream',err.message,'error');
+      if (pair) message('recovery-sim',err.message,'error');
+    }
   } finally {
-    if (current===image) $('simulate').disabled=false;
+    if (current===image) {
+      simulating=false;
+      $('simulate').disabled=false;
+      updateSave();
+    }
   }
-};
+}
+$('simulate').onclick=simulate;
 
 function setBusy(value) {
   running=value;
   $('probe').disabled=value;
   $('backup-start').disabled=value;
+  $('route-next').disabled=value;
+  $('route-reset').disabled=value;
   updateSave();
 }
 function midiAccess() {
@@ -131,6 +164,66 @@ function recordMode(mode) {
     'open-port':'Обнаружен порт Open FW. Запрос не отправлялся, чтобы не подтверждать пробный запуск.'
   }[mode],'good');
 }
+
+const firstHint=$('route-hint').textContent;
+let route=recoveryCheck();
+function showRoute() {
+  const stage=route.report.stage;
+  const actions={
+    before:['Считать версию',firstHint],
+    loader:['Проверить загрузчик','Убавьте громкость. Отключите USB и внешний блок питания, выключите GP-50. Зажмите оба футсвитча A и B и нажмите ручку PARA. Удерживая все три, подключите штатный адаптер 9 В. Когда появится Firmware Update/Restore, отпустите кнопки и подключите USB. Обновление не запускайте.'],
+    after:['Проверить возврат','Если обновление не запускалось и экран предлагает перезапуск, следуйте подсказке на нём. Включите GP-50 без зажатых кнопок и проверьте обычный режим по USB. Если идёт запись, не прерывайте её. При проблемах сохраните отчёт.'],
+    done:['','Скачайте отчёт JSON. Он подтверждает смену режимов. Восстановление прошивки на устройстве не проверялось.'],
+    changed:['','Скачайте отчёт JSON и сохраните старую копию банка. Проверьте, что подключена та же GP-50.']
+  };
+  const [label,hint]=actions[stage];
+  const step=['before','loader','after','done','changed'].indexOf(stage);
+  document.querySelectorAll('#route li').forEach((li,i)=>{
+    li.className=i===2 && stage==='changed'?'error':i<step?'good':'';
+    if (i===step) li.setAttribute('aria-current','step');
+    else li.removeAttribute('aria-current');
+  });
+  $('route-next').textContent=label;
+  $('route-next').hidden=!label;
+  $('route-reset').hidden=stage==='before';
+  $('route-hint').textContent=hint;
+}
+$('route-reset').onclick=()=>{
+  if (running) return;
+  route=recoveryCheck();
+  delete report.recovery;
+  message('route-status','');
+  showRoute();
+  updateSave();
+};
+$('route-next').onclick=async()=>{
+  if (running) return;
+  setBusy(true);
+  report.recovery=route.report;
+  delete route.report.error;
+  delete route.report.last;
+  message('route-status','Ждём ответ GP-50…');
+  try {
+    const seen=await route.check(await midiAccess());
+    recordMode(seen.mode);
+    report.usb={...seen};
+    const notes={
+      loader:'По USB прочитана Valeton 1.1.0. Несохранённых правок нет.',
+      after:'Загрузчик ответил. Страница отправила только запрос режима.',
+      done:'Снова 1.1.0. Списки пресетов, IR и SnapTone совпали.',
+      changed:'Снова 1.1.0, но списки слотов отличаются.'
+    };
+    showRoute();
+    message('route-status',notes[route.report.stage],route.report.stage==='changed'?'error':'good');
+  } catch(err) {
+    const reason=problem(err);
+    route.report.error=reason;
+    report.usb=route.report.last || {time:new Date().toISOString(),error:reason};
+    $('usb-state').textContent='ПРОВЕРЬТЕ';
+    message('usb',reason,'error');
+    message('route-status',reason+' Шаг не засчитан. Можно сохранить отчёт JSON.','error');
+  } finally { setBusy(false); }
+};
 
 $('probe').onclick=async()=>{
   if (running) return;

@@ -36,11 +36,11 @@ No cryptographic signature is present. This tool recomputes CRCs and the size
 fields on pack, so edited section data produces a valid image the desktop
 updater will accept. (On-device bootloader acceptance is a separate question.)
 
-Compression: images with the compression flag set wrap the whole payload in a
-single LZO blob; this tool handles uncompressed images (the common, editable
-case) and refuses to repack compressed ones rather than guess.
+Compression: only read_section and the offline GP-50 V1.1.0 tests decode the
+exact known compressed image. Packing and editing still require uncompressed data.
 """
 import argparse
+from hashlib import sha256
 import json
 import struct
 import sys
@@ -98,18 +98,60 @@ def parse(blob: bytes):
     )
 
 
-def read_section(path, kind):
-    """Read a checksummed section from an uncompressed update or its enclosing ZIP."""
+def read_blob(path):
+    """Bounded local input for the emulator, without extracting ZIP paths."""
+    if path.stat().st_size > 8 * 1024 * 1024:
+        raise ValueError("firmware file exceeds 8 MiB")
     if zipfile.is_zipfile(path):
         with zipfile.ZipFile(path) as archive:
-            members = [name for name in archive.namelist() if name.lower().endswith(".bin")]
-            if len(members) != 1:
+            members = [m for m in archive.infolist() if m.filename.lower().endswith(".bin")]
+            if len(members) != 1 or not 0 < members[0].file_size <= 4 * 1024 * 1024 or members[0].flag_bits & 1:
                 raise ValueError("expected one firmware .bin in the ZIP")
-            blob = archive.read(members[0])
-    else:
-        blob = path.read_bytes()
+            return archive.read(members[0])
+    return path.read_bytes()
+
+
+GP50_110_BIN = "0e14f2b0293be233db3da8dc3573bf9135dddc575992055570842433dadae836"
+GP50_110_LAYOUT = ((0x63, 0x200000, 48440), (0x67, 0x240000, 357352), (0x66, 0x280000, 278500),
+                   (0x62, 0, 1427136), (0x65, 0x190000, 184320))
+
+
+def gp50_110_sections(blob):
+    """Emulation only. Never use a decompressed container as a flash candidate."""
+    if len(blob) != 1425393 or sha256(blob).hexdigest() != GP50_110_BIN:
+        raise ValueError("expected the official GP-50 V1.1.0 BIN or its ZIP")
+    h = parse(blob)
+    base = h["payload_base"]
+    size = sum(length for _, _, length in GP50_110_LAYOUT)
+    if (h["product"] != "GP-50" or h["size_field"] != len(blob) or h["comp_flag"] != 1 or
+            h["count"] != len(GP50_110_LAYOUT) or blob[28:32] != b"V\x01\x01\x00" or
+            blob[36:40] != struct.pack("<I", size) or blob[base:base + 4] != blob[36:40]):
+        raise ValueError("bad GP-50 V1.1.0 header")
+    import lzokay  # Optional, required only with the pinned compressed release.
+    payload = lzokay.decompress(blob[base + 4:], size)
+    if len(payload) != size:
+        raise ValueError("bad GP-50 V1.1.0 decompressed length")
+    cursor, sections = 0, {}
+    for e, (kind, address, length) in zip(h["entries"], GP50_110_LAYOUT):
+        part = payload[cursor:cursor + length]
+        if ((e["type"], e["flash"], e["dlen"], e["doff"], e["pad"]) != (kind, address, length, cursor, 0)
+                or stored_crc(part) != e["crc"]):
+            raise ValueError(f"invalid GP-50 V1.1.0 layout or CRC for 0x{kind:02x}")
+        sections[kind] = part
+        cursor += length
+    return sections
+
+
+def read_section(path, kind):
+    """Read a checksummed section for an offline stock simulator."""
+    blob = read_blob(Path(path))
     header = parse(blob)
-    if header["comp_flag"] or header["size_field"] != len(blob):
+    if header["comp_flag"]:
+        parts = gp50_110_sections(blob)
+        if kind not in parts:
+            raise ValueError(f"missing section 0x{kind:02x}")
+        return header["product"], parts[kind]
+    if header["size_field"] != len(blob):
         raise ValueError("expected a complete, uncompressed HTFW image")
     entries = [entry for entry in header["entries"] if entry["type"] == kind]
     if len(entries) != 1:
