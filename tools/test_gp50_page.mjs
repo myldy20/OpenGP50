@@ -7,7 +7,7 @@ import {inflate, inspect, LAB, V105, V110} from '../docs/gp50/container.mjs';
 import {parseStatus, probe, rehearse, rehearseReturn} from '../docs/gp50/protocol.mjs';
 import {recoveryCheck} from '../docs/gp50/recovery.mjs';
 const root = new URL('../',import.meta.url);
-const raw = await inflate(readFileSync(new URL('docs/gp50/brk50.fixture.gz',root)), 'gzip', 105132);
+const raw = await inflate(readFileSync(new URL('docs/gp50/brk50.fixture.gz',root)), 'gzip', 105452);
 const hex = s => Uint8Array.from(Buffer.from(s,'hex'));
 const stock = hex('f00d050001000000040101030000010000f7');
 const loader = hex('f00d020001000000040101030000010001f7');
@@ -15,9 +15,9 @@ const loader = hex('f00d020001000000040101030000010001f7');
 test('BRK50 matches the Python validator and captured transport including all data frames',async()=>{
   const image=await inspect(raw);
   assert.equal(image.hash,LAB);
-  assert.deepEqual(image.sections.map(s=>[s.id,s.len]),[[0x63,47220],[0x62,57824]]);
+  assert.deepEqual(image.sections.map(s=>[s.id,s.len]),[[0x63,47220],[0x62,58144]]);
   const wire=await rehearse(image);
-  assert.equal(wire.frames,5537);
+  assert.equal(wire.frames,5554);
   // Do not touch the CLI hardware path. Capture what the real Python writer sends to FakePedal.
   const script=`
 from hashlib import sha256
@@ -110,7 +110,7 @@ for (const [env,hash] of [['GP50_105',V105],['GP50_110',V110]]) {
     if(hash===V105) assert.equal((await rehearse(image)).frames,76049);
     else {
       const result=await rehearseReturn(image,await inspect(raw));
-      assert.equal(result.forward.frames,5537);
+      assert.equal(result.forward.frames,5554);
       assert.equal(result.restore.frames,77670);
       assert.equal(result.restore.bytes,3727948);
       assert.deepEqual(result.restore.plan.map(p=>p.packets),[2550,75113]);
@@ -124,7 +124,7 @@ for (const [env,hash] of [['GP50_105',V105],['GP50_110',V110]]) {
   });
 }
 
-import {backupPresets} from '../docs/gp50/backup.mjs';
+import {backupPresets,checkBank,matchBank} from '../docs/gp50/backup.mjs';
 import {withStockReader} from '../docs/gp50/protocol.mjs';
 
 // Build the complete request/reply pairs independently with the Python wire
@@ -334,21 +334,31 @@ test('recovery cannot advance on unsaved edits, wrong version, disconnect, ambig
   }
 });
 
-import {checkBank,matchBank,bindLoader,loaderFilter} from '../docs/gp50/bench.mjs';
+import {bindLoader,loaderFilter} from '../docs/gp50/bench.mjs';
 import {digest} from '../docs/gp50/container.mjs';
 
-test('Lab 04 binds a verified 100-slot backup to the current 1.1.0 pedal',async t=>{
+test('post-restore check compares all saved bytes and asset lists on 1.1.0 without writes',async t=>{
   const f=quickBank(t);
   const zip=await backupPresets(f.access);
-  const bodies=await checkBank(zip);
+  const bank=await checkBank(zip);
   f.sent.length=0;
-  await assert.rejects(matchBank(f.access,bodies,()=>{}),/правки/);
+  await assert.rejects(matchBank(f.access,bank,()=>{}),/правки/);
   const clean=quickBank(t,undefined,true);
   let matched=0;
-  await matchBank(clean.access,bodies,n=>matched=n);
+  assert.deepEqual(await matchBank(clean.access,bank,n=>matched=n),{presets:[],ir:[],snapTone:[]});
   assert.equal(matched,100);
-  bodies[2][52]^=1;clean.sent.length=0;
-  await assert.rejects(matchBank(clean.access,bodies,()=>{}),/Слот 02/);
+  assert.equal(clean.sent.length,109);
+  bank.bodies[2][52]^=1; bank.bodies[88][53]^=1;
+  bank.irSlots[19].flag^=1; bank.snapToneSlots[9].name='different'; clean.sent.length=0;
+  const diff=await matchBank(clean.access,bank,()=>{});
+  assert.deepEqual(diff,{presets:[2,88],ir:[19],snapTone:[9]});
+  assert.doesNotMatch(JSON.stringify(diff),/different|private|same name/);
+  const boot=fixture('GP-50',loader);
+  await assert.rejects(matchBank(boot.access,bank,()=>{}),/обычном/);
+  assert.equal(boot.sent.length,1);
+  const ctl=new AbortController();clean.sent.length=0;
+  await assert.rejects(matchBank(clean.access,bank,()=>ctl.abort(),ctl.signal),/abort/i);
+  assert.equal(clean.sent.length,6);
   for(const i of [0,240,2000,zip.length-1]) {
     const bad=zip.slice();bad[i]^=1;
     await assert.rejects(checkBank(bad));
@@ -388,7 +398,7 @@ test('bench rejects ambiguous USB, changed device, GP-5, stock or Open FW before
   for (const modify of [f=>f.usb.getDevices=async()=>[{...f.device}], f=>f.input.state='disconnected',
     f=>f.usb.dispatchEvent(Object.assign(new Event('disconnect'),{device:f.device}))]) {
     const f=pedalRig(t),session=await f.open();modify(f);
-    await assert.rejects(session.write({...image,hash:V110},'restore',()=>{}));
+    await assert.rejects(session.write({...image,hash:V110},'restore',()=>{}),/порты|MIDI-порт|USB-загрузчик/);
     assert.equal(f.sent.length,1);
   }
 });

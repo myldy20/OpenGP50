@@ -15,6 +15,7 @@ python3 -m unittest discover -s tools -p 'test_gp50_flash.py'
 node "$src/test/web.mjs"
 if [[ ${1:-} = --host ]]; then exit 0; fi
 python3 tools/gp50_flash.py check "$out/BRK50-Lab04-untested.bin"
+python3 tools/stock_control_emu.py --gp50-app "$out/control.elf" --gp50-guard
 arm=(python3 tools/dsp_emu_check.py "$out/audio.dsp" --gp50-raw)
 "${arm[@]}" --set 9=2 --set 3=2 --set 0=1
 "${arm[@]}" --brk50-trial --dma-every 128

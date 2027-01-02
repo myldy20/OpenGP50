@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline GP-50 V1.1.0 -> BRK50 lab.4 -> V1.1.0 replay. No hardware endpoints."""
+"""Offline GP-50 V1.1.0 -> BRK50 lab.4.1 -> V1.1.0 replay. No hardware endpoints."""
 import argparse
 from contextlib import redirect_stdout
 import gzip
@@ -21,8 +21,8 @@ from test_gp5tool import MODE_LOADER, MODE_OPEN, MODE_STOCK
 
 
 ROOT = Path(__file__).resolve().parents[1]
-LAB_HASH = "8e3edabed8ca0a875e0c0204b3dba43d62673dc24c51e828d5d12266ede520d4"
-LAB_WIRE = "8f449e3048f77e218cc00d500787c2e6827dff7eec95105cd3e9b58502e596e6"
+LAB_HASH = "16d87d54c784064827940a0630de0caa0b009550b5b945f635aa15513d46397f"
+LAB_WIRE = "9e2154f9d71587c6164b5cbe8457f230e4261cc3fbe1eb4b091b1aaf096ed1cd"
 STOCK_WIRE = "172974e3ade465fdb950b39f4a3e2e6b96292330bea25d58c552e4b0d8dd4ef8"
 
 
@@ -60,7 +60,7 @@ def roundtrip(path, andes=None):
     stock = htfw.gp50_110_sections(htfw.read_blob(path))
     lab = gzip.decompress((ROOT / "docs/gp50/brk50.fixture.gz").read_bytes())
     if sha256(lab).hexdigest() != LAB_HASH:
-        raise ValueError("BRK50 lab.4 fixture mismatch")
+        raise ValueError("BRK50 lab.4.1 fixture mismatch")
     loader = CapturedLoader()
     loader.written.update(stock)
     before = trace("GP-50", stock[0x63], stock[0x67])

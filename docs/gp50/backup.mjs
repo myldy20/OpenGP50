@@ -153,3 +153,66 @@ export async function backupPresets(access,{signal,progress=()=>{}}={}) {
   notify('ready',{archiveBytes:archive.length,assetAudioIncluded:false});
   return archive;
 }
+
+const need=(ok,reason)=>{if (!ok) throw new Error(reason);};
+const decode=new TextDecoder('utf-8',{fatal:true});
+const LE=(bytes,i)=>new DataView(bytes.buffer,bytes.byteOffset,bytes.length).getUint32(i,true);
+const invalidBank='Нужен исходный ZIP из раздела «Копия пресетов» для GP-50 1.1.0.';
+
+// Only the exact storeZip format, including directory and CRC. Never extract paths to disk.
+export async function checkBank(zip) {
+  need(zip.length>=55200 && zip.length<=512*1024,invalidBank);
+  let offset=0;
+  const list=[];
+  for (let i=0;i<102;i++) {
+    need(offset+30<=zip.length && LE(zip,offset)===0x04034b50,invalidBank);
+    const size=LE(zip,offset+18),base=offset+30,start=base+zip[offset+26]+256*zip[offset+27];
+    need(start+size<=zip.length,invalidBank);
+    list.push([decode.decode(zip.subarray(base,start)),zip.subarray(start,start+size)]);
+    offset=start+size;
+  }
+  need(sameBytes(storeZip(list),zip) && list[100][0]==='globals.bin' && list[101][0]==='Backup.json',invalidBank);
+  const meta=JSON.parse(decode.decode(list[101][1]));
+  need(meta.model==='GP-50' && meta.firmware==='1.1.0' && meta.presets?.length===100 &&
+       versionRecord(list[100][1].subarray(2))==='1.1.0',invalidBank);
+  const bodies=[];
+  for (let i=0;i<100;i++) {
+    const [name,prst]=list[i],m=meta.presets[i];
+    need(m?.slot===i && name===m.file && name.startsWith('Presets/'+String(i).padStart(2,'0')+'_') &&
+         prst.length===552 && decode.decode(prst.subarray(0,5))==='GP-50' &&
+         crc8(prst.subarray(21))===prst[20] && await digest(prst)===m.sha256,invalidBank);
+    bodies.push(prst.slice(21));
+  }
+  need(meta.irSlots?.length===20 && meta.snapToneSlots?.length===80,invalidBank);
+  return {bodies,irSlots:meta.irSlots,snapToneSlots:meta.snapToneSlots};
+}
+
+// A post-recovery comparison never opens an updater or supplies images to it.
+// Compare saved bytes and the asset inventory. The archive has no IR/model audio.
+export async function matchBank(access,bank,progress,signal) {
+  const {bodies,irSlots,snapToneSlots}=bank;
+  need(bodies.length===100,invalidBank);
+  const {mode,result}=await withStockReader(access,async read=>{
+    const check=async()=>{
+      need(versionRecord(await read(0x10))==='1.1.0','Для сверки нужна штатная Valeton 1.1.0.');
+      need((await read(0x45))[0]===0,'Есть несохранённые правки. Сверка приостановлена.');
+    };
+    const changes=(slots,bytes)=>assetList(bytes,slots.length).filter(({index,name,flag})=>{
+      const old=slots[index];
+      return old?.index!==index || old.name!==name || old.flag!==flag;
+    }).map(slot=>slot.index);
+    await check();
+    const ir=await read(0x20),tones=await read(0x24);
+    const presets=[];
+    for (let i=0;i<100;i++) {
+      if (!sameBytes(await read(0x4f,i),bodies[i])) presets.push(i);
+      progress(i+1);
+    }
+    await check();
+    need(sameBytes(ir,await read(0x20)) && sameBytes(tones,await read(0x24)),
+         'Список IR или SnapTone изменился во время чтения.');
+    return {presets,ir:changes(irSlots,ir),snapTone:changes(snapToneSlots,tones)};
+  },signal);
+  need(mode==='stock' && result,'Для сверки GP-50 должна запуститься в обычном режиме на Valeton 1.1.0.');
+  return result;
+}

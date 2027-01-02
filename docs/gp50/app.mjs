@@ -1,6 +1,6 @@
 import {inspect, LAB, V110, MAX_FILE, inflate} from './container.mjs';
 import {probe, rehearse, rehearseReturn} from './protocol.mjs';
-import {backupPresets} from './backup.mjs';
+import {backupPresets,checkBank,matchBank} from './backup.mjs';
 import {recoveryCheck} from './recovery.mjs';
 
 const $ = id => document.getElementById(id);
@@ -14,20 +14,20 @@ function message(id,text,style='') {
   $(id).className=style;
 }
 function updateSave() {
-  $('save').disabled = !(report.file || report.usb || report.backup || report.recovery) || running || simulating;
+  $('save').disabled = !(report.file || report.usb || report.backup || report.comparison || report.recovery) || running || simulating;
 }
 
 async function readLab() {
   let bytes;
   if ($('embedded-example')) {
     const fixture=Uint8Array.from(atob($('embedded-example').textContent),c=>c.charCodeAt(0));
-    bytes=await inflate(fixture,'gzip',105132);
+    bytes=await inflate(fixture,'gzip',105452);
   } else {
-    const response=await fetch('./brk50.fixture.gz');
+    const response=await fetch('./brk50.fixture.gz',{cache:'no-store'});
     if (!response.ok) throw new Error('Пример не загрузился. Обновите страницу.');
     const data=new Uint8Array(await response.arrayBuffer());
     // Some static site hosts apply Content-Encoding: gzip to .gz resources.
-    bytes=data[0]===0x1f ? await inflate(data,'gzip',105132) : data;
+    bytes=data[0]===0x1f ? await inflate(data,'gzip',105452) : data;
   }
   const image=await inspect(bytes);
   if (image.hash!==LAB) throw new Error('Файл примера не совпадает со сборкой BRK50.');
@@ -143,6 +143,7 @@ function setBusy(value) {
   running=value;
   $('probe').disabled=value;
   $('backup-start').disabled=value;
+  $('bank-compare').disabled=value;
   $('route-next').disabled=value;
   $('route-reset').disabled=value;
   updateSave();
@@ -266,6 +267,46 @@ function bankProgress(data) {
   if (notes[data.stage]) message('backup-state',version+notes[data.stage],data.stage==='ready'?'good':'');
 }
 $('backup-cancel').onclick=()=>cancelBackup?.abort();
+$('bank-compare').onclick=()=>{if(!running)$('bank-file').click();};
+$('bank-file').onchange=async event=>{
+  const file=event.target.files[0];
+  event.target.value='';
+  if(!file || running)return;
+  setBusy(true);
+  const state=report.comparison={time:new Date().toISOString(),checked:0,hardwareWrite:false};
+  cancelBackup=new AbortController();
+  const signal=cancelBackup.signal;
+  $('backup-cancel').hidden=false;
+  message('compare-state','Проверяем ZIP…');
+  try {
+    if (file.size>524288)throw new Error('Выберите исходный ZIP пресетов OpenGP50 для версии 1.1.0.');
+    const bank=await checkBank(new Uint8Array(await file.arrayBuffer()));
+    signal.throwIfAborted();
+    message('compare-state','Читаем педаль…');
+    const changes=await matchBank(await midiAccess(),bank,n=>{
+      state.checked=n;
+      message('compare-state','Сверено '+n+' из 100. Не трогайте педаль.');
+    },signal);
+    recordMode('stock');
+    report.usb.firmware='1.1.0';
+    state.changed=changes;
+    const diff=Object.values(changes).some(slots=>slots.length);
+    const slots=changes.presets.map(i=>String(i).padStart(2,'0')).join(', ');
+    const note=diff ? 'Отличия от ZIP. Пресеты '+(slots||'совпали')+
+      '. Изменённых слотов IR — '+changes.ir.length+', SnapTone — '+changes.snapTone.length+'. Сохраните старый ZIP.' :
+      'Valeton 1.1.0. Совпали все 100 пресетов и списки IR и SnapTone. Аудиофайлы не проверялись.';
+    message('compare-state',note,diff?'error':'good');
+  } catch(err) {
+    // Report only the step, never archive contents or parser diagnostics.
+    state.stopped=true;
+    const errText=err instanceof SyntaxError || err instanceof TypeError ? 'Не удалось проверить формат ZIP или подключение.' : problem(err);
+    message('compare-state',signal.aborted?'Сверка отменена.':errText,'error');
+  } finally {
+    cancelBackup=undefined;
+    $('backup-cancel').hidden=true;
+    setBusy(false);
+  }
+};
 $('backup-start').onclick=async()=>{
   if (running) return;
   setBusy(true);

@@ -190,7 +190,7 @@ const word = n => [n&255,(n>>>8)&255,(n>>>16)&255,n>>>24];
 // Golden transcripts include the status request and the single final restart frame.
 // Computed with Python tools/gp50_flash.run_session, intercepted by a fake loader.
 const expected = {
-  [LAB]:'8f449e3048f77e218cc00d500787c2e6827dff7eec95105cd3e9b58502e596e6',
+  [LAB]:'9e2154f9d71587c6164b5cbe8457f230e4261cc3fbe1eb4b091b1aaf096ed1cd',
   [V105]:'cc9e1ca500a09a56d9946daf10116331f8d30b2e207dca4db7ace4231e686203',
   [V110]:'172974e3ade465fdb950b39f4a3e2e6b96292330bea25d58c552e4b0d8dd4ef8'
 };

@@ -54,11 +54,14 @@
       <p>Подключите GP-50 по USB в обычном режиме и закройте Valeton Suite. В копию попадут только сохранённые пресеты.</p>
       <div class="bank-actions">
         <button class="primary" id="backup-start">Сохранить 100 пресетов</button>
+        <button id="bank-compare">Сверить с ZIP</button>
+        <input type="file" hidden id="bank-file" accept=".zip">
         <button id="backup-cancel" hidden>Отменить</button>
         <button class="primary" id="backup-download" hidden>Скачать ZIP</button>
       </div>
       <progress id="backup-progress" aria-label="Чтение и сверка пресетов" max="200" value="0" hidden></progress>
       <p id="backup-state" role="status"></p>
+      <p id="compare-state" role="status">После возврата на 1.1.0 выберите исходный ZIP пресетов для сверки. В педаль ничего не записывается.</p>
       <details><summary>Что попадёт в ZIP?</summary>
         <p>100 файлов .prst, список слотов IR и SnapTone, контрольные суммы и снимок глобальных настроек. Храните исходные WAV и NAM отдельно. Копия не включает звук IR и SnapTone, прошивку и загрузчик.</p>
         <p>Страница запросит режим и версию, прочитает настройки и списки слотов. Каждый пресет считывается дважды без переключения. До окончания проверки не меняйте настройки и не нажимайте футсвитчи.</p>

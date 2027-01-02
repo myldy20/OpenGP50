@@ -1,60 +1,10 @@
 // Factory 1.1.0 recovery only for one GP-50 in its factory loader.
 // Not imported by the checker or OpenGP50.html. No loader entry, automatic
 // retries, arbitrary images, raw packet input, or boot confirmation.
-import {V110,digest} from './container.mjs';
-import {candidates,crc8,decodeFrame,parseStatus,statusQuery,verifiedPackets,withStockReader} from './protocol.mjs';
-import {storeZip,versionRecord} from './backup.mjs';
+import {V110} from './container.mjs';
+import {candidates,decodeFrame,parseStatus,statusQuery,verifiedPackets} from './protocol.mjs';
 
-const same=(a,b)=>a.length===b.length && a.every((v,i)=>v===b[i]);
 const need=(ok,reason)=>{if (!ok) throw new Error(reason);};
-const decode=new TextDecoder('utf-8',{fatal:true});
-const LE=(bytes,i)=>new DataView(bytes.buffer,bytes.byteOffset,bytes.length).getUint32(i,true);
-const invalidBank='Нужен исходный ZIP из раздела «Копия пресетов» для GP-50 1.1.0.';
-
-// Only the exact storeZip format, including directory and CRC. Never extract paths to disk.
-export async function checkBank(zip) {
-  need(zip.length>=55200 && zip.length<=512*1024,invalidBank);
-  let offset=0;
-  const list=[];
-  for (let i=0;i<102;i++) {
-    need(offset+30<=zip.length && LE(zip,offset)===0x04034b50,invalidBank);
-    const size=LE(zip,offset+18),base=offset+30,start=base+zip[offset+26]+256*zip[offset+27];
-    need(start+size<=zip.length,invalidBank);
-    list.push([decode.decode(zip.subarray(base,start)),zip.subarray(start,start+size)]);
-    offset=start+size;
-  }
-  need(same(storeZip(list),zip) && list[100][0]==='globals.bin' && list[101][0]==='Backup.json',invalidBank);
-  const meta=JSON.parse(decode.decode(list[101][1]));
-  need(meta.model==='GP-50' && meta.firmware==='1.1.0' && meta.presets?.length===100 &&
-       versionRecord(list[100][1].subarray(2))==='1.1.0',invalidBank);
-  const bodies=[];
-  for (let i=0;i<100;i++) {
-    const [name,prst]=list[i],m=meta.presets[i];
-    need(m?.slot===i && name===m.file && name.startsWith('Presets/'+String(i).padStart(2,'0')+'_') &&
-         prst.length===552 && decode.decode(prst.subarray(0,5))==='GP-50' &&
-         crc8(prst.subarray(21))===prst[20] && await digest(prst)===m.sha256,invalidBank);
-    bodies.push(prst.slice(21));
-  }
-  return bodies;
-}
-
-export async function matchBank(access,bodies,progress) {
-  need(bodies.length===100,invalidBank);
-  const {mode,result}=await withStockReader(access,async read=>{
-    const check=async()=>{
-      need(versionRecord(await read(0x10))==='1.1.0','Педаль должна работать на Valeton 1.1.0.');
-      need((await read(0x45))[0]===0,'Сохраните правки и обновите копию пресетов.');
-    };
-    await check();
-    for(let i=0;i<100;i++) {
-      need(same(await read(0x4f,i),bodies[i]),'Слот '+String(i).padStart(2,'0')+' отличается от копии. Сохраните новый ZIP.');
-      progress(i+1);
-    }
-    await check();
-    return true;
-  });
-  need(mode==='stock' && result,'Сначала подключите педаль со штатной программой 1.1.0.');
-}
 
 export const loaderFilter={vendorId:0x84ef,productId:0x018b};
 const isLoader=d=>d.vendorId===loaderFilter.vendorId && d.productId===loaderFilter.productId;
@@ -143,6 +93,7 @@ export async function bindLoader(usb,device,access) {
     try {
       need(action==='restore' && image.hash===V110,
            'Установка Lab 04 отключена. Разрешён только возврат на Valeton 1.1.0.');
+      await verifyUSB();
       // Rebuild and hash the complete immutable-by-ownership transcript immediately before use.
       const {packets,summary}=await verifiedPackets({hash:V110,sections:image.sections});
       await verifyUSB();

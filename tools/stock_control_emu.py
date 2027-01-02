@@ -827,8 +827,49 @@ def gp50_guard(andes, elf):
           "11 6F restarts and hands over without using a trial; the tick feeds the watchdog only until its deadline")
 
 
+def check_brk50_intro(trace):
+    """Count skipped delay-loop arguments between actual watchdog register writes.
+
+    No estimate of elapsed SPI time or oscillator speed. The delays are intercepted
+    for speed, so their nominal units must not be treated as measured milliseconds.
+    """
+    waits = []
+    gap = worst = 0
+    for line in trace:
+        if line.startswith("WAIT "):
+            _, stage, duration, armed, fed = line.split()
+            if armed != "1":
+                raise ValueError("BRK50 watchdog inactive during display startup")
+            if fed == "1":
+                gap = 0
+            gap += int(duration)
+            worst = max(worst, gap)
+            waits.append((int(stage), int(duration)))
+    if worst > 12:
+        raise ValueError(f"BRK50 startup watchdog gap {worst} delay units, maximum 12")
+    expected = [(stage, min(12, n - start))
+                for stage, n in [(4, 1), (4, 1), (4, 130), (4, 120), (4, 10), (4, 100),
+                                 (6, 600), (7, 900)] for start in range(0, n, 12)]
+    if waits != expected or "LAST_FEED 1" not in trace:
+        raise ValueError("BRK50 panel, fade, intro hold or final watchdog service changed")
+    print(f"BRK50 early watchdog: {len(waits)} waits, maximum {worst} delay units between services")
+
+
+def startup_cells():
+    # GP-50 text redraws only changed 12x16 cells, in the last row of the display.
+    previous = [None] * 13
+    for phase in ("FADE", "WAIT", "TICK", "USB"):
+        for col, char in enumerate(f"04A T1 {phase}".ljust(13)):
+            if char != previous[col]:
+                x = 2 + col * 12
+                yield from ("0 1 2a", f"1 4 00 {x:02x} 00 {x + 11:02x}", "0 1 2b",
+                            "1 4 00 70 00 7f", "0 1 2c", "1 384")
+                previous[col] = char
+
+
 def gp50_app(andes, elf):
     tlb = open_elf_tlb(andes, elf, gp50=True)
+    brk50 = any(line.endswith(" brk50_poll") for line in command(andes, "nm", elf).splitlines())
     # The simulator needs oscillator/eFuse/PLL readiness from the board.
     # SPI is intercepted so the display sees transfers without a modeled FIFO.
     script = rf"""set pagination off
@@ -867,9 +908,16 @@ commands
   set $pc = $lp
   continue
 end
+set $wdg = (unsigned int *)0x40020000
+set $wdg[2] = 0
+set $wdg[5] = 0
+set $wdg[6] = 0
 break *delay_ms
 commands
   silent
+  printf "WAIT %u %u %u %u\n", gp5_stage, $r0, $wdg[2], $wdg[5] == 1 && $wdg[6] == 1
+  set $wdg[5] = 0
+  set $wdg[6] = 0
   printf "DELAY %u\n", $r0
   set $pc = $lp
   continue
@@ -889,6 +937,12 @@ commands
   set $pc = $lp
   continue
 end
+break *gp5_tick_setup
+commands
+  silent
+  printf "LAST_FEED %u\n", $wdg[5] == 1 && $wdg[6] == 1
+  continue
+end
 break *usb_midi_init
 continue
 set $a_outputs = *(unsigned int *)0x40010018 & 0x11030080
@@ -899,7 +953,7 @@ printf "BOARD %d\n", $pc == (unsigned int)&usb_midi_init && gp5_stage == 8 && $a
     with TemporaryDirectory() as directory:
         path = Path(directory) / "startup.gdb"
         path.write_text(script)
-        trace = command(andes, "gdb", "-nx", "-batch", elf, "-x", path).splitlines()
+        trace = command(andes, "gdb", "-nx", "-batch", elf, "-x", path, timeout=90).splitlines()
 
     # Command/data-select, byte count and data, with each pixel row sent as a burst.
     spi = [line[4:] for line in trace if line.startswith("SPI ")]
@@ -915,10 +969,13 @@ printf "BOARD %d\n", $pc == (unsigned int)&usb_midi_init && gp5_stage == 8 && $a
     column = ["0 1 2a", "1 4 00 00 00 9f", "0 1 2b"]
     expected = [*init, *column, "1 4 00 00 00 7f", "0 1 2c", *(["1 320"] * 128),
                 "0 1 29", *column, "1 4 00 00 00 7f", "0 1 2c", *(["1 320"] * 128)]
+    if brk50:
+        check_brk50_intro(trace)
+        expected.extend(startup_cells())
     if spi != expected:
         raise ValueError("unexpected panel initialization or pixel window")
     delays = [int(line.split()[1]) for line in trace if line.startswith("DELAY ")]
-    if "RUN settle 1" not in trace or "BOARD 1" not in trace or delays[:6] != [1, 1, 130, 120, 10, 100]:
+    if "RUN settle 1" not in trace or "BOARD 1" not in trace or (not brk50 and delays[:6] != [1, 1, 130, 120, 10, 100]):
         raise ValueError("unexpected board registers or panel reset timings")
     print("GP-50 reached USB initialization with the 160×128 panel, startup logo and backlight")
 

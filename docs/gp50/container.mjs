@@ -134,7 +134,7 @@ function lzo1x(src, size) {
   }
 }
 
-export const LAB = '8e3edabed8ca0a875e0c0204b3dba43d62673dc24c51e828d5d12266ede520d4';
+export const LAB = '16d87d54c784064827940a0630de0caa0b009550b5b945f635aa15513d46397f';
 export const V105 = 'a5f6b6fdf24da12788baddc90d6d383a545a8a755dca3650030372ba54932927';
 export const V110 = '0e14f2b0293be233db3da8dc3573bf9135dddc575992055570842433dadae836';
 const layout = [[0x63,0x200000,'DSP'],[0x67,0x240000,'Данные DSP'],[0x66,0x280000,'Модели'],
@@ -159,7 +159,7 @@ export async function inspect(file) {
     bad('Другая модель устройства. Принимаются только файлы GP-50.');
   const hash = await digest(a);
   const name = hash === V105 ? 'Valeton 1.0.5' : hash === V110 ? 'Valeton 1.1.0' :
-               hash === LAB ? 'BRK50 0.1.0-lab.4' : null;
+               hash === LAB ? 'BRK50 0.1.0-lab.4.1' : null;
   const n = a[34], base = 56+16*n, size = u32(a,36);
   if (![2,5].includes(n) || a.length < base || u32(a,8) !== a.length || !size || size > MAX_BIN)
     bad('Неверный размер или состав контейнера GP-50.');

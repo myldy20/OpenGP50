@@ -80,6 +80,24 @@ static void delay_ms(unsigned ms)
     while (n--) { __asm__ volatile(""); }
 }
 
+#ifdef BRK50_TRIAL
+/* Before timer 1 is available these are loop counts, not wall-clock ms.
+ * Service the 1 s watchdog only after completing a bounded part of the
+ * panel/intro sequence. Never feed it from a peripheral wait or the delay
+ * loop itself. Runtime deadlines and the loader reset path are separate. */
+static void startup_wait(unsigned remaining)
+{
+    while (remaining) {
+        unsigned step = remaining > 12u ? 12u : remaining;
+        delay_ms(step);
+        remaining -= step;
+        if (boot_trial) gp5_wdg_feed();
+    }
+}
+#else
+#define startup_wait delay_ms
+#endif
+
 /* 0x48590 + 0x485ec: backlight = TIMER5 PWM on A10, duty in percent */
 static void backlight(unsigned percent)
 {
@@ -127,23 +145,23 @@ static void panel_init(void)
 {
     uint8_t args[16];
     const uint8_t *p = initseq;
-    gp5_reg_bits_set(BOARD_LCD_RST_OUT, BOARD_LCD_RST);   delay_ms(1);
-    gp5_reg_bits_clear(BOARD_LCD_RST_OUT, BOARD_LCD_RST); delay_ms(1);
-    gp5_reg_bits_set(BOARD_LCD_RST_OUT, BOARD_LCD_RST);   delay_ms(BOARD_LCD_RESET_MS);
+    gp5_reg_bits_set(BOARD_LCD_RST_OUT, BOARD_LCD_RST);   startup_wait(1);
+    gp5_reg_bits_clear(BOARD_LCD_RST_OUT, BOARD_LCD_RST); startup_wait(1);
+    gp5_reg_bits_set(BOARD_LCD_RST_OUT, BOARD_LCD_RST);   startup_wait(BOARD_LCD_RESET_MS);
     for (;;) {
         uint8_t cmd = p[0], n = p[1], i;
         if (n == 0xFF) break;
         lcd_cmd(cmd);
-        if (BOARD_LCD_SLEEP_OUT_MS && cmd == 0x11) delay_ms(BOARD_LCD_SLEEP_OUT_MS);
+        if (BOARD_LCD_SLEEP_OUT_MS && cmd == 0x11) startup_wait(BOARD_LCD_SLEEP_OUT_MS);
         for (i = 0; i < n; i++) args[i] = p[2 + i];   /* SPIM_Send takes a non-const buffer */
         if (n) lcd_dat(args, n);
         p += 2 + n;
     }
     if (BOARD_LCD_ON_AFTER_CLEAR) {
-        delay_ms(10);
+        startup_wait(10);
         fill_rect(0, 0, W, H, 0);
         lcd_cmd(0x29);
-        delay_ms(100);
+        startup_wait(100);
     }
 }
 
@@ -985,6 +1003,21 @@ static void monitor(void)
     }
 }
 
+#ifdef BRK50_TRIAL
+/* The last visible word identifies which initialization was in progress
+ * even if the USB stack or the 1 ms interrupt never comes up. */
+static void startup_label(const char *phase)
+{
+    if (!boot_trial) return;
+    char line[COLS + 1] = "04A T1 ";
+    line[5] = '0' + boot_guard_tries();
+    for (unsigned i = 7; i < COLS && *phase; i++) line[i] = *phase++;
+    put_line(ROWS - 1, line, rgb(255, 187, 86), rgb(11, 16, 25));
+}
+#else
+#define startup_label(phase) ((void)0)
+#endif
+
 int main(void)
 {
     __nds32__gie_dis();
@@ -1022,6 +1055,9 @@ int main(void)
     panel_init();
     gp5_stage = 5;
 
+#ifdef BRK50_TRIAL
+    if (boot_trial) gp5_wdg_feed();
+#endif
     draw_logo();
     gp5_stage = 6;
 
@@ -1029,24 +1065,20 @@ int main(void)
 #ifdef BRK50_TRIAL
     if (boot_trial) gp5_wdg_feed();
 #endif
-    backlight(0);                                /* the logo fades in: about 0.6 s, eased for the eye */
+    startup_label("FADE");
+    backlight(0);
     for (unsigned n = 1; n <= 50; n++) {
         gp5_backlight_duty(n * n / 25);
-        delay_ms(12);
+        startup_wait(12);
     }
     gp5_stage = 7;
 
 #ifndef GP5_BLUETOOTH
-#ifdef BRK50_TRIAL
-    if (boot_trial) gp5_wdg_feed();
-    delay_ms(450);
-    if (boot_trial) gp5_wdg_feed();
-    delay_ms(450);
-#else
-    delay_ms(900);                               /* 1.5 s in all, as before */
-#endif
+    startup_label("WAIT");
+    startup_wait(900);
 #endif
 
+    startup_label("TICK");
     __nds32__mtsr(0, NDS32_SR_INT_MASK2);        /* nothing enabled but what we enable below, whatever the loader left */
     gp5_tick_setup();                            /* timer 1, 1 ms (hal/tick.c) */
     GIE_ENABLE();
@@ -1066,10 +1098,14 @@ int main(void)
     if (boot_trial) { gp5_wdg_until = gp5_ms() + 10000; gp5_wdg_enable_1s(); }   /* 10 s to reach the main loop */
 #endif
     gp5_stage = 8;
+    startup_label("USB");
     usb_midi_init();                             /* attaches to the host (D+ pull-up) */
+    startup_label("DSP");
     dsp_link_init();
+    startup_label("ADC");
     board_analog_init();
     gp5_stage = 9;
+    startup_label("MAIN");
     monitor();
     return 0;
 }
