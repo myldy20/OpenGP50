@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0c1116">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>BRK50 · Lab 04A из загрузчика GP-50</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="bench.css">
+<script type="module" src="lab04a.mjs"></script>
+</head>
+<body data-job="lab04a">
+<header><nav>
+  <a href="./" class="logo">OpenGP<span>50</span></a>
+  <a class="link" href="lab04.html?restore=2" target="_blank" rel="noopener">Возврат на 1.1.0</a>
+</nav></header>
+<main>
+  <section class="intro">
+    <div class="eyebrow"><span class="led"></span> VALETON GP-50 <span class="sep">/</span> LAB 04 → 04A</div>
+    <h1>Lab 04A из загрузчика</h1>
+    <p>Для GP-50, которая после Lab 04 осталась на экране Firmware Update / Restore. Оставьте питание и USB подключёнными. Заводскую 1.1.0 перед установкой возвращать не нужно.</p>
+  </section>
+  <noscript>Для проверки и записи нужен настольный Chrome с включённым JavaScript.</noscript>
+  <div class="columns">
+    <div class="left">
+      <section class="box bank">
+        <div class="title"><h2>1. Образ 04A</h2><span class="tag" id="step">БЕЗ ЗАПИСИ</span></div>
+        <p id="files-msg" role="status">Загружаем проверку образа…</p>
+        <p>Контроллер теперь обслуживает таймер во время заставки и показывает этап запуска. Программа DSP совпадает с Lab 04. Обе программы будут записаны заново.</p>
+        <details><summary>Данные сборки</summary>
+          <p>BRK50 0.1.0-lab.4.1 · BRK50-lab04a<br>DSP 47 220 байт · Контроллер 58 144 байта</p>
+          <p>SHA-256 образа<br>16d87d54c784064827940a0630de0caa0b009550b5b945f635aa15513d46397f</p>
+        </details>
+        <button id="prepare" hidden disabled>Повторить проверку образа</button>
+      </section>
+      <section class="box bank">
+        <h2>2. Загрузчик GP-50</h2>
+        <p>Убедитесь, что предыдущая запись закончилась. Сохраните её JSON, закройте остальные вкладки прошиватора и Valeton Suite. Подключите гитару напрямую, L/Mono к монитору. Уберите громкость. Браузер не может связать MIDI и USB с одной педалью. Оставьте подключённой только одну GP-50.</p>
+        <p id="loader-hint">Загрузчик должен работать без перезагрузок.</p>
+        <button class="primary" id="loader" disabled>Выбрать USB-загрузчик</button>
+        <p id="loader-msg" role="status"></p>
+      </section>
+      <section class="box bank" id="danger" hidden>
+        <div class="title"><h2>3. Установка 04A</h2><span class="tag">СТИРАНИЕ</span></div>
+        <p id="target"></p>
+        <label class="tick"><input type="checkbox" id="ready">Подключена одна GP-50 после Lab 04. Загрузчик и питание 9 В стабильны, громкость убрана, сон компьютера отключён.</label>
+        <label class="tick"><input type="checkbox" id="risk">До Lab 04 была версия 1.1.0. Оригинал и копия банка сохранены. Понимаю риск потери данных и отказа педали.</label>
+        <label>Для записи введите <strong id="phrase"></strong><input type="text" id="confirm" autocomplete="off" spellcheck="false" autocapitalize="characters"></label>
+        <button class="destructive" id="write" disabled>Записать 04A</button>
+        <progress id="progress" hidden></progress>
+        <p id="write-msg" role="status"></p>
+      </section>
+    </div>
+    <div class="right">
+      <aside class="help"><div>
+        <strong>Первый тест на железе</strong>
+        <p>Если загрузчик тоже перезапускается, остановитесь. При записи не закрывайте страницу и не отключайте питание или USB. При ошибке сохраните JSON. Автоматического отката нет.</p>
+      </div></aside>
+      <section class="box bank">
+        <h2>90 секунд на проверку</h2>
+        <p>После заставки оставьте P1 MAIN. Добавьте немного громкости. На дисплее появятся подсказки.</p>
+        <ol>
+          <li><b>PLAY BYP</b> — сыграйте в байпасе.</li>
+          <li><b>A + TWIN</b> — нажмите A один раз и проверьте, что слышен Twin.</li>
+          <li><b>SAVE 2s</b> — только если оба режима звучат чисто и стабильно, отпустите все кнопки и зажмите одну SAVE до <b>BOOT OK</b>.</li>
+        </ol>
+        <p>При тишине, треске или зависании уберите громкость и не нажимайте SAVE. При повторном сбое снимите нижнюю строку экрана с номером попытки T1–T3 и этапом запуска.</p>
+      </section>
+      <section class="box bank">
+        <h2>Журнал передачи</h2>
+        <p>Ответы загрузчика подтверждают передачу. Звук и запуск проверяйте на самой педали.</p>
+        <button id="report" disabled>Скачать JSON</button>
+      </section>
+    </div>
+  </div>
+</main></body></html>

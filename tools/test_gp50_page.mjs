@@ -334,7 +334,7 @@ test('recovery cannot advance on unsaved edits, wrong version, disconnect, ambig
   }
 });
 
-import {bindLoader,loaderFilter} from '../docs/gp50/bench.mjs';
+import {bindLoader,loaderFilter,check04a,LAB04A} from '../docs/gp50/bench.mjs';
 import {digest} from '../docs/gp50/container.mjs';
 
 test('post-restore check compares all saved bytes and asset lists on 1.1.0 without writes',async t=>{
@@ -370,7 +370,7 @@ function pedalRig(t,intercept=()=>{}) {
   const f=fixture('GP-50',loader);
   const device={...loaderFilter,productName:'GP-50'};
   const usb=Object.assign(new EventTarget(),{getDevices:async()=>[device]});
-  const rig={...f,device,usb,open:()=>bindLoader(usb,device,f.access)};
+  const rig={...f,device,usb,open:job=>bindLoader(usb,device,f.access,job)};
   f.output.send=bytes=>{
     const key=Buffer.from(bytes).toString('hex');
     f.sent.push(key);
@@ -410,7 +410,7 @@ test('bench rehashes before sending, and rejects 1.0.5 or crossed actions',async
     assert.equal(f.sent.length,1);
   }
 });
-test('the retired build cannot send even a session start or be selected on the recovery page',async t=>{
+test('the recovery page does not expose the trial and rejects the old install action',async t=>{
   const html=readFileSync(new URL('docs/gp50/lab04.html',root),'utf8');
   const js=readFileSync(new URL('docs/gp50/lab04.mjs',root),'utf8');
   assert.doesNotMatch(html,/id="install"/);
@@ -449,3 +449,72 @@ test('bench restore transmits only the byte-exact approved packets',
     assert.equal(f.sent.length,1+77670);
     assert.ok(f.input.closed && f.output.closed);
   });
+
+test('04A takes just the pinned image, freshly armed boot record and exact two-section stream',async t=>{
+  fastTransfer(t);
+  const gzip=readFileSync(new URL('docs/gp50/brk50.fixture.gz',root));
+  const {image,summary}=await check04a(gzip);
+  assert.equal(image.hash,LAB04A);
+  assert.equal(image.name,'BRK50 0.1.0-lab.4.1');
+  assert.equal(summary.frames,5554);
+  assert.deepEqual((await check04a(raw)).summary,summary);
+  assert.deepEqual(image.sections.map(s=>s.id),[0x63,0x62]);
+  assert.equal(await digest(image.sections[0].data),'303ed30bf539e790ec2d3723c70c2ecd1fe13d702a5351e6d19daaeacd1e9690');
+  const f=pedalRig(t),session=await f.open('lab04a');
+  assert.equal(f.sent.length,1);
+  assert.ok(session.valid);
+  const phases=[];
+  const actual=await session.write(image,'lab04a',step=>{
+    if(step.phase!=='data')phases.push(step.phase);
+  });
+  assert.deepEqual(actual,summary);
+  assert.deepEqual(phases,['status','start','erase','finish','erase','finish','restart']);
+  assert.equal(await digest(Buffer.from(f.sent.slice(1).join(''),'hex')),summary.hash);
+  assert.equal(f.sent.length,5555);
+  assert.ok(!session.valid && f.input.closed && f.output.closed);
+  await assert.rejects(session.write(image,'lab04a',()=>{}));
+  assert.equal(f.sent.length,5555);
+});
+
+test('04A rejects stale, wrong-direction, truncated, reordered and tampered data before starting',async t=>{
+  const retired='8e3edabed8ca0a875e0c0204b3dba43d62673dc24c51e828d5d12266ede520d4';
+  await assert.rejects(check04a(raw.slice(0,105132)));
+  const bad=raw.slice();bad[bad.length-1]^=1;
+  await assert.rejects(check04a(bad));
+  const legacy=pedalRig(t);
+  await assert.rejects(legacy.open('install'));
+  assert.equal(legacy.sent.length,0);
+  for (const [job,action,modify] of [
+    ['restore','lab04a',()=>{}], ['lab04a','restore',v=>v.hash=V110], ['lab04a','install',()=>{}],
+    ['lab04a','lab04a',v=>v.hash=retired], ['lab04a','lab04a',v=>v.hash=V110],
+    ['lab04a','lab04a',v=>v.sections.reverse()], ['lab04a','lab04a',v=>v.sections.shift()],
+    ['lab04a','lab04a',v=>v.sections.push({id:0x65})],
+    ['lab04a','lab04a',v=>v.sections[1].data[0x8600]=0xf8],
+    ['lab04a','lab04a',v=>v.sections[1].data[0x8604]=0],
+    ['lab04a','lab04a',v=>v.sections[0].data[42]^=1],['lab04a','lab04a',v=>v.sections[1].data[140]^=1]
+  ]) {
+    const image=await inspect(raw.slice());
+    const f=pedalRig(t),session=await f.open(job);
+    modify(image);
+    await assert.rejects(session.write(image,action,()=>{}));
+    assert.equal(f.sent.length,1);
+  }
+});
+
+test('04A stops at the first lost ACK, rejection, device change or ambiguous reboot, without retry',async t=>{
+  fastTransfer(t);
+  const {image}=await check04a(raw);
+  const nak=hex('f00b0b000100000003010400080003f7');
+  for (const [at,response] of [[2,stock],[3,nak],[4,false],[5,'lost'],[10,stock],[2492,nak],[5555,false]]) {
+    const f=pedalRig(t,(rig,n)=>{
+      if(n!==at)return;
+      if(response!=='lost')return response;
+      rig.usb.dispatchEvent(Object.assign(new Event('disconnect'),{device:rig.device}));return false;
+    });
+    const session=await f.open('lab04a');
+    await assert.rejects(session.write(image,'lab04a',()=>{}));
+    await assert.rejects(session.write(image,'lab04a',()=>{}));
+    assert.equal(f.sent.length,at);
+    assert.ok(!session.valid && f.input.closed && f.output.closed);
+  }
+});

@@ -1,10 +1,36 @@
-// Factory 1.1.0 recovery only for one GP-50 in its factory loader.
+// Two separate workflows for one GP-50 already in its factory loader.
 // Not imported by the checker or OpenGP50.html. No loader entry, automatic
 // retries, arbitrary images, raw packet input, or boot confirmation.
-import {V110} from './container.mjs';
+import {V110,inflate,inspect} from './container.mjs';
 import {candidates,decodeFrame,parseStatus,statusQuery,verifiedPackets} from './protocol.mjs';
 
 const need=(ok,reason)=>{if (!ok) throw new Error(reason);};
+
+// Never follow the simulator's current LAB alias into a future release.
+// The two pages choose the job at session creation. A legacy call is restore-only.
+export const LAB04A='16d87d54c784064827940a0630de0caa0b009550b5b945f635aa15513d46397f';
+const wire04a='9e2154f9d71587c6164b5cbe8457f230e4261cc3fbe1eb4b091b1aaf096ed1cd';
+const mismatch='Образ или поток 04A не совпал с проверенной сборкой. Запись запрещена.';
+
+async function plan04a(image) {
+  need(image.hash===LAB04A && image.sections.length===2,mismatch);
+  const [dsp,app]=image.sections;
+  need(dsp.id===0x63 && dsp.data.length===47220 && app.id===0x62 && app.data.length===58144,mismatch);
+  // The linked .bootrec page at 0x18600 must be a new trial, never pre-confirmed.
+  need(app.data.subarray(0x8600,0x8700).every(b=>b===255),mismatch);
+  const result=await verifiedPackets({hash:LAB04A,sections:[dsp,app]});
+  need(result.summary.hash===wire04a && result.summary.frames===5554,mismatch);
+  return result;
+}
+
+export async function check04a(bytes) {
+  // Some hosts decode the gzip response for us.
+  const raw=bytes[0]===31 ? await inflate(bytes,'gzip',105452) : bytes;
+  need(raw.length===105452,mismatch);
+  const image=await inspect(raw);
+  const {summary}=await plan04a(image);
+  return {image,summary};
+}
 
 export const loaderFilter={vendorId:0x84ef,productId:0x018b};
 const isLoader=d=>d.vendorId===loaderFilter.vendorId && d.productId===loaderFilter.productId;
@@ -19,7 +45,8 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 // WebUSB is used only to inspect the selected USB descriptor. Web MIDI
 // cannot establish a physical binding to that device. Use one pedal only.
-export async function bindLoader(usb,device,access) {
+export async function bindLoader(usb,device,access,job='restore') {
+  need(job==='restore' || job==='lab04a','Установка Lab 04 отключена.');
   need(isLoader(device) && device.productName?.trim()==='GP-50','Ожидается загрузчик GP-50 с USB 84ef:018b.');
   const input=onePort(access.inputs),output=onePort(access.outputs);
   const name=p=>p.name.trim().toLowerCase().replace(/\b(in|out)\b/g,'');
@@ -91,11 +118,12 @@ export async function bindLoader(usb,device,access) {
     need(!used && !busy,'Сеанс уже использован.');
     used=busy=true;
     try {
-      need(action==='restore' && image.hash===V110,
-           'Установка Lab 04 отключена. Разрешён только возврат на Valeton 1.1.0.');
+      need(action===job && image.hash===(job==='restore'?V110:LAB04A),
+           'Установка Lab 04 отключена. Образ должен соответствовать выбранному режиму.');
       await verifyUSB();
       // Rebuild and hash the complete immutable-by-ownership transcript immediately before use.
-      const {packets,summary}=await verifiedPackets({hash:V110,sections:image.sections});
+      const {packets,summary}=job==='lab04a' ? await plan04a(image) :
+        await verifiedPackets({hash:V110,sections:image.sections});
       await verifyUSB();
       for(let i=0;i<packets.length;i++) {
         const packet=packets[i];
@@ -108,5 +136,5 @@ export async function bindLoader(usb,device,access) {
       return summary;
     } finally { busy=false;await close(); }
   }
-  return {write,close};
+  return {write,close,get valid(){return !invalid && !used;}};
 }
