@@ -38,7 +38,7 @@ function presetFile(body) {
 }
 
 // A bounded, uncompressed ZIP with UTF-8 paths. No third-party scripts or network.
-function storeZip(entries) {
+export function storeZip(entries) {
   const encoder=new TextEncoder();
   const names=entries.map(([name])=>encoder.encode(name));
   const bytes=new Uint8Array(22+entries.reduce((n,[,data],i)=>n+76+2*names[i].length+data.length,0));

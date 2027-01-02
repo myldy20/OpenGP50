@@ -38,6 +38,11 @@ inputs = r"""
   end
   set $r0 = $in"""
 SX = "".join(stub(n, "") for n in ("usb_midi_init", "dsp_link_init", "gp5_adc_init", "gp5_tick_setup")) + stub("gp5_flash_service", "  set $r0 = 0")
+SX += stub("flash_op", """  if $r0 != 4 || $r3 != 4 || $r1 != (unsigned int)&gp5_bootrec[0]
+    quit 1
+  end
+  set {unsigned int} $r1 = *(unsigned int *)$r1 & *(unsigned int *)$r2
+  set $r0 = 0""")
 S0 = stub("shift_controls", inputs)
 S1 = stub("gp5_ms", "  set $r0 = $pass * 5")
 S2 = stub("usb_midi_poll", '''  set $pass = $pass + 1

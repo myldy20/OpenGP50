@@ -40,8 +40,35 @@ static void fw_init(void)
     clear_fx();
 }
 static void fw_param(uint32_t id, int32_t value) { (void)id; (void)value; }
+#if defined(GP5_FIRMWARE) && defined(__arm__)
+#include "../brk50_trial.h"
+/* Signal evidence is digital, before the final output gain. Nothing here
+ * can establish that the analog path is audible. Require a separate SAVE. */
+static unsigned played, evidence[2];
+static inline void observe(unsigned on,const int32_t *in,const int32_t *out) {
+    if ((played & (1u << on)) || !ST[24] || B_PARAM(ROUTE) || B_PARAM(HOLD) ||
+        (on && (!(played & 1u) || B_PARAM(AMP)!=2 || br.engaged<1.f))) return;
+    /* Several blocks with live input and left output, not just a nonzero ADC bit. */
+    for (unsigned i=0;i<64;i+=4) {
+        if ((in[i] > 2097152 || in[i] < -2097152) && (out[i] > 131072 || out[i] < -131072)) {
+            if (++evidence[on] >= 8u) played |= 1u << on;
+            break;
+        }
+    }
+}
+static int fw_command(uint32_t cmd,const uint8_t *p,uint32_t n) {
+    if (cmd!=BRK50_HEALTH || n!=4 || p[2]!=4 || p[3]) return 0;
+    uint32_t err=gp50_codec_nacks | ((ST[3] || ST[8]) ? 0x10000u : 0) |
+                 ((!ST[24] || !B_PARAM(LEVEL) || dsp_quiet) ? 0x20000u : 0);
+    uint32_t r[6]={cmd | (BRK50_BYTES<<16),BRK50_TAG,ST[13],ST[31],err,played};
+    gp5_reply((const uint8_t *)r,sizeof r);
+    return 1;
+}
+#else
+#define observe(on,in,out) ((void)0)
 static int fw_command(uint32_t cmd,const uint8_t *p,uint32_t n)
 { (void)cmd; (void)p; (void)n; return 0; }
+#endif
 
 /* Four mutually coupled, prime-length delays with a unitary reflection
  * matrix. Old memory stays inaudible after reset until each line wraps. */
@@ -152,6 +179,7 @@ static GP5_CODE_RAM void fw_process(const int32_t *in,int32_t *out_left,int32_t 
             br.level=limit_step(br.level,level,1.f/256.f);
             out_left[i]=out_right[i]=wet?0:to_s32((float)in[i]*(1.f/2147483648.f)*br.level);
         }
+        observe(0,in,out_left);
         return;
     }
     unsigned tap=(n*3u)/2u; if (tap>MASK) tap=MASK;
@@ -179,4 +207,5 @@ static GP5_CODE_RAM void fw_process(const int32_t *in,int32_t *out_left,int32_t 
         out_left[i]=to_s32(br.level*(sum+room*l));
         out_right[i]=to_s32(br.level*(sum+room*r));
     }
+    if(on) observe(1,in,out_left);
 }

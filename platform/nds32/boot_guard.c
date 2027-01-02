@@ -1,5 +1,5 @@
-/* Boot-attempt guard: a freshly flashed app runs on trial until it has looped and answered the computer for a few
- * seconds (main.c confirms it). A trial start that hangs is ended by the hardware watchdog (fed from the tick only
+/* Boot-attempt guard: a freshly flashed app runs on trial until confirmed by the policy in main.c.
+ * A trial start that hangs after watchdog setup is ended by the hardware watchdog (fed from the tick only
  * while the main loop keeps passing, hal/tick.c); after BOOT_TRIALS unconfirmed starts the app hands over to the
  * factory loader's update mode at start-up instead, so a bad app never needs the buttons.
  *
@@ -39,18 +39,22 @@ int boot_guard_start(void)
     unsigned n = boot_guard_tries();
     uint32_t w;
 
-    if (BOOTREC_WORD(1) != 0xFFFFFFFFu) return 0;
+    boot_trial = 0;
+    if (BOOTREC_WORD(1) == 0 && n && n <= BOOT_TRIALS && BOOTREC_WORD(0) == (0xFFFFFFFFu << n)) return 0;
+    if (BOOTREC_WORD(1) != 0xFFFFFFFFu) return 1;   /* torn confirmation */
     if (n >= BOOT_TRIALS) return 1;
+    if (BOOTREC_WORD(0) != (0xFFFFFFFFu << n)) return 1;
     w = BOOTREC_WORD(0) & ~(1u << n);
-    if (gp5_flash_program(BOOTREC_ADDR(0), &w, 4)) return 1;     /* a trial that cannot be counted is not run */
+    if (gp5_flash_program(BOOTREC_ADDR(0), &w, 4) || BOOTREC_WORD(0) != w) return 1;
     boot_trial = 1;
     return 0;
 }
 
-void boot_guard_confirm(void)
+int boot_guard_confirm(void)
 {
     uint32_t zero = 0;
-    gp5_flash_program(BOOTREC_ADDR(1), &zero, 4);
+    if (!boot_trial || gp5_flash_program(BOOTREC_ADDR(1), &zero, 4) || BOOTREC_WORD(1) != 0) return 0;
     boot_trial = 0;
+    return 1;
 }
 #endif

@@ -107,6 +107,22 @@ class UsbEndpoint(TestCase):
 
 
 class ReadOnlyCommands(TestCase):
+    def test_lab04_cannot_use_105_restore_or_unattended_confirmation(self):
+        import gzip
+        import iterate
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "trial.bin"
+            path.write_bytes(gzip.decompress((flash.ROOT / "docs/gp50/brk50.fixture.gz").read_bytes()))
+            errors = StringIO()
+            with patch.object(flash.gp50_session, "hardware", side_effect=lambda fn, *_: fn()), \
+                    patch.object(flash, "stock"), redirect_stderr(errors), patch.object(flash, "say"), \
+                    patch.object(flash, "endpoints", side_effect=AssertionError("MIDI discovery")):
+                with self.assertRaises(SystemExit):
+                    flash.main(["flash", str(path), "--stock", "stock.zip"])
+                self.assertIn("physical SAVE", errors.getvalue())
+                with self.assertRaisesRegex(flash.Problem, "physical SAVE"):
+                    iterate.run(path, None, iterate.Clock, lambda _: None)
+
     def test_flash_rejects_app_overlapping_journal_before_discovery(self):
         pack = run_path(str(flash.ROOT / "platform" / "nds32" / "pack.py"))["gp50_image"]
         app, dsp = tiny_gp50_programs()

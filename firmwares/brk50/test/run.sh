@@ -14,10 +14,12 @@ python3 tools/simulate.py brk50 --gp50 --script "$src/test/play.txt" --seconds 4
 python3 -m unittest discover -s tools -p 'test_gp50_flash.py'
 node "$src/test/web.mjs"
 if [[ ${1:-} = --host ]]; then exit 0; fi
-python3 tools/gp50_flash.py check "$out/BRK50-0.1-lab-untested.bin"
+python3 tools/gp50_flash.py check "$out/BRK50-Lab04-untested.bin"
 arm=(python3 tools/dsp_emu_check.py "$out/audio.dsp" --gp50-raw)
 "${arm[@]}" --set 9=2 --set 3=2 --set 0=1
-"${arm[@]}" --codec-nack
+"${arm[@]}" --brk50-trial --dma-every 128
+"${arm[@]}" --brk50-trial --codec-nack
+"${arm[@]}" --brk50-trial --codec-26-nack
 "${arm[@]}" --codec-26-ready 100
 for h in 1 2 3 4 5 6 7; do
     "${arm[@]}" --dma-every 128 --set 0=1 --set 3="$h" --set 9=2

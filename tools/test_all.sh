@@ -21,6 +21,7 @@ run "UI kit"                          platform/nds32/test/ui_test.sh
 run "GP-50 expression and power"       sh -c "$CC -Wno-int-to-pointer-cast -DGP50_BOARD=1 -I platform/nds32 -I platform/dsp platform/nds32/board_gp50.c platform/nds32/test/gp50_expression_test.c -o $T/expression && $T/expression"
 run "USB audio (clocks, resampler)"   platform/nds32/test/usb_audio_test.sh
 run "boot guard (trials, power cuts)"   sh -c "$CC -DGP50_BOARD=1 -I platform/nds32 platform/nds32/test/boot_guard_test.c -o $T/bg && $T/bg"
+run "BRK50 Lab 04 (DSP and SAVE)"     sh -c "$CC -I platform/nds32 firmwares/brk50/test/trial.c -o $T/guard && $T/guard"
 run "manifest"                        python3 tools/test_manifest.py
 run "stack checks (both processors)"  python3 tools/test_stack_check.py
 run "gp5tool"                         python3 tools/test_gp5tool.py

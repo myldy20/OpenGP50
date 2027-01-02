@@ -1,5 +1,6 @@
-// GP-50 framing (tools/gp5_proto.py). MIDI can only send the status and whitelisted read requests.
-// The offline encoder below has no transport argument and never touches navigator.
+// GP-50 framing (tools/gp5_proto.py). This module can only send whitelisted reads.
+// The offline encoder below has no transport argument. Only the separate bench page
+// imports the physical writer.
 import {LAB, V105, V110, digest} from './container.mjs';
 
 export function crc8(data) {
@@ -23,9 +24,9 @@ function frame(payload, type=1, index=0) {
   return wire;
 }
 
-function statusQuery() { return frame([0x12,0x30]); }
+export function statusQuery() { return frame([0x12,0x30]); }
 
-function decodeFrame(raw) {
+export function decodeFrame(raw) {
   if (raw.length < 12 || raw.length > 48 || raw.length % 2 ||
       raw[0] !== 0xf0 || raw[raw.length-1] !== 0xf7) return null;
   const body = new Uint8Array(raw.length/2-1);
@@ -85,7 +86,7 @@ function collectReply(selector) {
 }
 
 // Keep the exact model token, not the GP-5 substring. USB identity cannot be verified with Web MIDI.
-function candidates(ports) {
+export function candidates(ports) {
   return Array.from(ports.values()).filter(p => p.state === 'connected' &&
     /(?:^|[ :(_-])GP-50(?=$|[ :)._-])/i.test(p.name) &&
     !/bluetooth|\bble\b/i.test(p.name));
@@ -103,7 +104,7 @@ export async function withStockReader(access,task,signal,timeout=2600) {
     throw new Error('Нужна одна GP-50 с одной парой MIDI-портов. Отключите лишние устройства.');
   }
   const input=inputs[0], output=outputs[0];
-  // Any valid frame can confirm an Open FW trial in main.c. Do not send even a status query.
+  // A single valid frame can confirm an older Open FW trial. Do not probe it.
   if ([input,output].some(p=>/open|brk50/i.test(p.name) || /gp-50 open|brk50/i.test(p.manufacturer)))
     return {mode:'open-port'};
   const base=p=>p.name.split(':')[0].replace(/\s+(?:MIDI\s+)?(?:in|out)\s*\d*$/i,'').trim().toLowerCase();
@@ -189,35 +190,43 @@ const word = n => [n&255,(n>>>8)&255,(n>>>16)&255,n>>>24];
 // Golden transcripts include the status request and the single final restart frame.
 // Computed with Python tools/gp50_flash.run_session, intercepted by a fake loader.
 const expected = {
-  [LAB]:'b99c39d7c2238f5b07e2ecf840e33b85715a0803cb1e08beef98d2f2820ec6e4',
+  [LAB]:'8f449e3048f77e218cc00d500787c2e6827dff7eec95105cd3e9b58502e596e6',
   [V105]:'cc9e1ca500a09a56d9946daf10116331f8d30b2e207dca4db7ace4231e686203',
   [V110]:'172974e3ade465fdb950b39f4a3e2e6b96292330bea25d58c552e4b0d8dd4ef8'
 };
-export async function rehearse(image) {
+export async function verifiedPackets(image) {
   if (!Object.hasOwn(expected,image.hash) || !Array.isArray(image.sections))
     throw new Error('Сначала проверьте файл прошивки.');
   const selected=image.sections.filter(s=>s.id===0x63 || s.id===0x62);
   if (selected.length!==2 || selected[0].id!==0x63 || selected[1].id!==0x62)
     throw new Error('Нужны DSP и контроллер в правильном порядке.');
   const wire = new Uint8Array(4*1024*1024);
-  let offset=0, frames=0;
-  function record(bytes) {wire.set(bytes,offset); offset+=bytes.length; frames++;}
-  record(statusQuery());
-  record(frame([0x11,0x60]));
+  const packets=[];
+  let offset=0;
+  function record(bytes,phase,section='') {
+    wire.set(bytes,offset);
+    packets.push({raw:wire.subarray(offset,offset+bytes.length),phase,section});
+    offset+=bytes.length;
+  }
+  record(statusQuery(),'status');
+  record(frame([0x11,0x60]),'start');
   const plan=[];
   for (const {data,id,title} of selected) {
     const buf = new Uint8Array(2+data.length);
     buf.set([0x11,id]); buf.set(data,2);
     const count=Math.ceil(buf.length/19);
-    record(frame([0x11,0x61,id,0,0,0,...word(count),...word(buf.length)]));
-    for (let j=0;j<count;j++) record(frame(buf.subarray(j*19,(j+1)*19),255,j&255));
-    record(frame([0x11,0x6e,id,0]));
+    record(frame([0x11,0x61,id,0,0,0,...word(count),...word(buf.length)]),'erase',title);
+    for (let j=0;j<count;j++) record(frame(buf.subarray(j*19,(j+1)*19),255,j&255),'data',title);
+    record(frame([0x11,0x6e,id,0]),'finish',title);
     plan.push({section:title,packets:count});
   }
-  record(frame([0x11,0x6e,0x6e,0]));
+  record(frame([0x11,0x6e,0x6e,0]),'restart');
   const hash=await digest(wire.subarray(0,offset));
   if (hash!==expected[image.hash]) throw new Error('Последовательность пакетов отличается от контрольной.');
-  return {frames,bytes:offset,hash,plan};
+  return {packets,summary:{frames:packets.length,bytes:offset,hash,plan}};
+}
+export async function rehearse(image) {
+  return (await verifiedPackets(image)).summary;
 }
 
 // Compare the two streams independently. The simulated loader and PCM tests

@@ -7,7 +7,7 @@ import {inflate, inspect, LAB, V105, V110} from '../docs/gp50/container.mjs';
 import {parseStatus, probe, rehearse, rehearseReturn} from '../docs/gp50/protocol.mjs';
 import {recoveryCheck} from '../docs/gp50/recovery.mjs';
 const root = new URL('../',import.meta.url);
-const raw = await inflate(readFileSync(new URL('docs/gp50/brk50.fixture.gz',root)), 'gzip', 105036);
+const raw = await inflate(readFileSync(new URL('docs/gp50/brk50.fixture.gz',root)), 'gzip', 105132);
 const hex = s => Uint8Array.from(Buffer.from(s,'hex'));
 const stock = hex('f00d050001000000040101030000010000f7');
 const loader = hex('f00d020001000000040101030000010001f7');
@@ -15,9 +15,9 @@ const loader = hex('f00d020001000000040101030000010001f7');
 test('BRK50 matches the Python validator and captured transport including all data frames',async()=>{
   const image=await inspect(raw);
   assert.equal(image.hash,LAB);
-  assert.deepEqual(image.sections.map(s=>[s.id,s.len]),[[0x63,47220],[0x62,57728]]);
+  assert.deepEqual(image.sections.map(s=>[s.id,s.len]),[[0x63,47220],[0x62,57824]]);
   const wire=await rehearse(image);
-  assert.equal(wire.frames,5532);
+  assert.equal(wire.frames,5537);
   // Do not touch the CLI hardware path. Capture what the real Python writer sends to FakePedal.
   const script=`
 from hashlib import sha256
@@ -110,7 +110,7 @@ for (const [env,hash] of [['GP50_105',V105],['GP50_110',V110]]) {
     if(hash===V105) assert.equal((await rehearse(image)).frames,76049);
     else {
       const result=await rehearseReturn(image,await inspect(raw));
-      assert.equal(result.forward.frames,5532);
+      assert.equal(result.forward.frames,5537);
       assert.equal(result.restore.frames,77670);
       assert.equal(result.restore.bytes,3727948);
       assert.deepEqual(result.restore.plan.map(p=>p.packets),[2550,75113]);
@@ -151,7 +151,7 @@ for i,n in enumerate(names):
 print(json.dumps(pairs))
 `],{cwd:root,encoding:'utf8'}));
 
-function quickBank(t,intercept=()=>{}) {
+function quickBank(t,intercept=()=>{},clean=false) {
   // Fast synthetic transport. No production timeouts or pacing are disabled on the page.
   const timer=globalThis.setTimeout;
   t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>timer(fn,ms===120 ? 0 : ms===2600 ? 100 : ms,...args));
@@ -162,7 +162,8 @@ function quickBank(t,intercept=()=>{}) {
     const key=Buffer.from(bytes).toString('hex');
     f.sent.push(key);
     assert.ok(Object.hasOwn(bankWire,key),'Only exact, single-frame read requests are permitted');
-    const frames=bankWire[key].map(hex);
+    const frames=bankWire[key].map(raw=>hex(clean && raw==='f0070a000100000003010204050001f7' ?
+      'f0070d000100000003010204050000f7' : raw));
     intercept(f,frames);
     for (const data of frames) f.input.dispatchEvent(Object.assign(new Event('midimessage'),{data}));
   };
@@ -332,3 +333,100 @@ test('recovery cannot advance on unsaved edits, wrong version, disconnect, ambig
     assert.ok(!report.before);
   }
 });
+
+import {checkBank,matchBank,bindLoader,loaderFilter} from '../docs/gp50/bench.mjs';
+import {digest} from '../docs/gp50/container.mjs';
+
+test('Lab 04 binds a verified 100-slot backup to the current 1.1.0 pedal',async t=>{
+  const f=quickBank(t);
+  const zip=await backupPresets(f.access);
+  const bodies=await checkBank(zip);
+  f.sent.length=0;
+  await assert.rejects(matchBank(f.access,bodies,()=>{}),/правки/);
+  const clean=quickBank(t,undefined,true);
+  let matched=0;
+  await matchBank(clean.access,bodies,n=>matched=n);
+  assert.equal(matched,100);
+  bodies[2][52]^=1;clean.sent.length=0;
+  await assert.rejects(matchBank(clean.access,bodies,()=>{}),/Слот 02/);
+  for(const i of [0,240,2000,zip.length-1]) {
+    const bad=zip.slice();bad[i]^=1;
+    await assert.rejects(checkBank(bad));
+  }
+  await assert.rejects(checkBank(zip.slice(0,-1)));
+});
+
+function pedalRig(t,intercept=()=>{}) {
+  const f=fixture('GP-50',loader);
+  const device={...loaderFilter,productName:'GP-50'};
+  const usb=Object.assign(new EventTarget(),{getDevices:async()=>[device]});
+  const rig={...f,device,usb,open:()=>bindLoader(usb,device,f.access)};
+  f.output.send=bytes=>{
+    const key=Buffer.from(bytes).toString('hex');
+    f.sent.push(key);
+    const result=intercept(rig,f.sent.length,key);
+    if(result===false)return;
+    const data=result ?? (key==='f0050900010000000201020300f7'?loader:hex('f00b02000100000003010400080000f7'));
+    f.input.dispatchEvent(Object.assign(new Event('midimessage'),{data}));
+  };
+  return rig;
+}
+function fastTransfer(t){
+  const timer=globalThis.setTimeout;
+  t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>timer(fn,[1500,10000].includes(ms)?0:50,...args));
+}
+test('bench rejects ambiguous USB, changed device, GP-5, stock or Open FW before entering update',async t=>{
+  for (const modify of [f=>f.device.productId=0x18a, f=>f.input.name='GP-5', f=>f.output.name='GP-50 Open FW',
+    f=>f.usb.getDevices=async()=>[f.device,{...f.device}], f=>f.access.inputs.set('dup',{...f.input})]) {
+    const f=pedalRig(t);modify(f);
+    await assert.rejects(f.open());
+    assert.equal(f.sent.length,0);
+  }
+  const s=pedalRig(t,()=>stock);
+  await assert.rejects(s.open());assert.equal(s.sent.length,1);
+  const image=await inspect(raw);
+  for (const modify of [f=>f.usb.getDevices=async()=>[{...f.device}], f=>f.input.state='disconnected',
+    f=>f.usb.dispatchEvent(Object.assign(new Event('disconnect'),{device:f.device}))]) {
+    const f=pedalRig(t),session=await f.open();modify(f);
+    await assert.rejects(session.write(image,'install',()=>{}));
+    assert.equal(f.sent.length,1);
+  }
+});
+test('bench rehashes before sending, and rejects 1.0.5 or crossed actions',async t=>{
+  const image=await inspect(raw.slice());
+  for (const [value,action] of [[image,'restore'],[{...image,hash:V105},'restore'],[image,'install']]) {
+    const f=pedalRig(t),session=await f.open();
+    if(action==='install')image.sections[0].data[1024]^=1;
+    await assert.rejects(session.write(value,action,()=>{}));
+    assert.equal(f.sent.length,1);
+  }
+});
+test('bench stops on timeout, NAK, wrong state, malformed ACK or disconnect. No retry',async t=>{
+  fastTransfer(t);
+  const image=await inspect(raw);
+  for (const [n,response] of [[2,stock],[3,hex('f00b0b000100000003010400080003f7')],[4,false],[7,stock],[8,'lost'],[5538,false]]) {
+    const f=pedalRig(t,(rig,i)=>{
+      if(i!==n)return;
+      if(response!=='lost')return response;
+      rig.input.state='disconnected';rig.access.dispatchEvent(new Event('statechange'));return false;
+    });
+    const session=await f.open();
+    await assert.rejects(session.write(image,'install',()=>{}));
+    assert.equal(f.sent.length,n);
+    assert.ok(f.input.closed && f.output.closed);
+    await assert.rejects(session.write(image,'install',()=>{}));
+    assert.equal(f.sent.length,n);
+  }
+});
+for (const action of ['install','restore']) test('bench '+action+' transmits only the byte-exact approved packets',
+  {skip:action==='restore'&&!process.env.GP50_110},async t=>{
+    fastTransfer(t);
+    const image=await inspect(action==='install'?raw:new Uint8Array(readFileSync(process.env.GP50_110)));
+    const f=pedalRig(t),session=await f.open();
+    assert.equal(f.sent.length,1); // status only until the deliberate action
+    const summary=await session.write(image,action,()=>{});
+    assert.deepEqual(summary,await rehearse(image));
+    assert.equal(await digest(Buffer.from(f.sent.slice(1).join(''),'hex')),summary.hash);
+    assert.equal(f.sent.length,1+(action==='install'?5537:77670));
+    assert.ok(f.input.closed && f.output.closed);
+  });

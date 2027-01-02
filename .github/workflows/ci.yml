@@ -35,7 +35,7 @@ jobs:
         shell: bash
         run: |
           bash firmwares/brk50/build.sh
-          gzip -dc docs/gp50/brk50.fixture.gz | cmp - build/brk50/BRK50-0.1-lab-untested.bin
+          gzip -dc docs/gp50/brk50.fixture.gz | cmp - build/brk50/BRK50-Lab04-untested.bin
       - name: Test BRK50 on the host and in the DSP emulator
         run: bash firmwares/brk50/test/run.sh
       - name: Build the GP-5 examples from the current platform

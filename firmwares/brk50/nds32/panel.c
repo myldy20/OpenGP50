@@ -4,6 +4,14 @@
 #include "fonts/sans_12.h"
 #include "fonts/sans_16.h"
 #include "fonts/sans_20.h"
+#ifdef BRK50_TRIAL
+#include "boot_guard.h"
+#include "../brk50_trial.h"
+static const char *const hints[] = {
+    "DSP CHECK","PLAY BYP","A + TWIN","SAVE 2s","HOLD SAVE","BOOT OK","BOOT ERR","RESTART"
+};
+static unsigned remaining;
+#endif
 
 #if !defined(GP50_BOARD) || !GP50_BOARD || GP5_SCREEN_W != 160 || GP5_SCREEN_H != 128
 #error BRK50 targets the GP-50.
@@ -102,6 +110,11 @@ void fw_gp50_button(unsigned button,int down) {
         return;
     }
     if(button==GP50_BUTTON_SAVE) {
+#ifdef BRK50_TRIAL
+        /* The trial uses the physical switch. Never save a preset on release. */
+        if (down && !boot_trial) toast("RAM ONLY");
+        return;
+#else
         if(down) {held_save=1;skip_save=global_down;}
         else if(held_save) {
             if (!skip_save) {
@@ -110,6 +123,7 @@ void fw_gp50_button(unsigned button,int down) {
             }
             held_save=0;
         }
+#endif
     }
     if(!down)return;
     if(button==GP50_BUTTON_EXIT) {
@@ -131,6 +145,17 @@ void fw_midi(const uint8_t *m,unsigned n) {
     }
 }
 void fw_tick(void) {
+#ifdef BRK50_TRIAL
+    static unsigned old;
+    uint32_t ms=gp5_ms();
+    unsigned seconds=ms<BRK50_TRIAL_MS?(BRK50_TRIAL_MS-ms+999u)/1000u:0;
+    if (old!=brk50_status) {
+        old=brk50_status;
+        if(old==SAVED) toast("BOOT OK");
+        invalidate();
+    }
+    if (boot_trial && seconds!=remaining) { remaining=seconds; invalidate(); }
+#endif
     if (message && gp5_ms()-message_at>=1250u) {message=0; invalidate();}
 }
 /* Paint at most 16 scan lines per main-loop call. Multi-row updates
@@ -193,10 +218,21 @@ int fw_draw(int force) {
         label(10,y+1,MAIN,d->name,FAINT);
         label(149-gp5_text_width(MAIN,tmp),y+1,MAIN,tmp,WHITE);
     }
+#ifdef BRK50_TRIAL
+    if (boot_trial) {
+        char time[4]={'0'+remaining/10,'0'+remaining%10,'s',0};
+        char trial[4]={'T','0'+boot_guard_tries(),0};
+        label(6,103,SMALL,trial,GOLD);
+        label(34,103,SMALL,hints[brk50_status],WHITE);
+        label(125,103,SMALL,time,GOLD);
+    } else
+#endif
+    {
     label(6,103,SMALL,message?message:bank[page].title,accent);
     value(GP5_P_GRID,tmp);
     label(80,103,SMALL,tmp,FAINT);
     label(117,103,SMALL,hold?"HELD":"B hold",hold?GOLD:WHITE);
+    }
     strip+=H;
     gp5_blit(0,strip-H,W,H,pixels);
     if(strip==128)strip=0;

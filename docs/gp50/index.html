@@ -17,7 +17,7 @@
   <a class="link" href="https://github.com/myldy20/OpenGP50">GitHub <svg class="ext" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M3 2h7v7"/></svg></a>
 </nav></header>
 <main>
-  <section class="intro"><div class="eyebrow"><span class="led"></span> VALETON GP-50 <span class="sep">/</span> LAB 03</div>
+  <section class="intro"><div class="eyebrow"><span class="led"></span> VALETON GP-50 <span class="sep">/</span> LAB 04</div>
     <h1>Проверка прошивки</h1>
     <p>Проверьте файл, подключите педаль или сохраните пресеты. Всё работает в браузере.</p>
   </section>
@@ -48,7 +48,7 @@
         <div id="stream" role="status"></div>
       </div>
     </section>
-    <aside class="help"><span class="lock" aria-hidden="true"></span><div><strong>Запись на педаль отключена</strong><p>Восстановление на реальной GP-50 ещё не проверено. Симуляция сравнивает пакеты в памяти и ничего не отправляет.</p></div></aside>
+    <aside class="help"><span class="lock" aria-hidden="true"></span><div><strong>Диагностика без записи на педаль</strong><p>Симуляция сравнивает пакеты в памяти и ничего не отправляет. Для испытания на железе есть отдельная страница Lab 04.</p></div></aside>
     <section class="box bank" id="backup">
       <div class="title"><h2>Копия пресетов</h2><span class="tag">00–99</span></div>
       <p>Подключите GP-50 по USB в обычном режиме и закройте Valeton Suite. В копию попадут только сохранённые пресеты.</p>
@@ -72,7 +72,7 @@
       <p id="usb" role="status">Подключите одну GP-50 по USB. Разрешите MIDI и SysEx в Chrome или Edge на компьютере.</p>
       <button id="probe">Проверить подключение</button>
       <details><summary>Что проверяет эта кнопка?</summary>
-        <p>Один запрос режима 12 30. Ответ различает заводскую программу и загрузчик. Версия считывается отдельно при копировании пресетов. Для порта Open FW запрос отключён, чтобы не подтвердить пробный запуск. Web MIDI не проверяет USB VID/PID.</p>
+        <p>Один запрос режима 12 30. Ответ различает заводскую программу и загрузчик. Версия считывается отдельно при копировании пресетов. Для Open FW запрос отключён из-за автоподтверждения в старых сборках. Web MIDI не проверяет USB VID/PID.</p>
       </details>
     </section>
     <section class="box bank" id="recovery">
@@ -94,9 +94,14 @@
       </div>
       <details><summary>Как проходит тест?</summary>
         <p>Вы переключаете режимы вручную. Страница читает версию, флаг правок и списки пресетов, IR и SnapTone. В загрузчике запрашивается только режим. Команд записи, сброса и перезагрузки нет.</p>
-        <p>Порядок входа описан в <a href="https://sfranjou.com/gp50/#recovery" target="_blank" rel="noopener noreferrer">проекте Peppercorn</a>. Выход из режима без обновления на вашей педали ещё не проверен. При любой активной записи не отключайте питание и USB.</p>
+        <p>Порядок входа описан в <a href="https://sfranjou.com/gp50/#recovery" target="_blank" rel="noopener noreferrer">проекте Peppercorn</a>. Переход в загрузчик и обратно без записи проверен на одной GP-50 с 1.1.0. При любой активной записи не отключайте питание и USB.</p>
         <p>Web MIDI не подтверждает физическую идентичность устройства. Тест не проверяет стирание, восстановление прошивки или содержимое пользовательских файлов.</p>
       </details>
+    </section>
+    <section class="box bank">
+      <div class="title"><h2>Стенд BRK50</h2><span class="tag">LAB 04</span></div>
+      <p>На отдельной странице доступна запись на GP-50 с 1.1.0. Установка и восстановление на железе пока не проверены.</p>
+      <p><a href="https://myldy20.github.io/OpenGP50/gp50/lab04.html">Открыть стенд и инструкцию →</a></p>
     </section>
     <a class="sound box" href="lab.html"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19"/><path d="M16 12v16l13-8Z"/></svg><div><h2>Послушать BRK50</h2><p>Twin, Break, Echo и Cali на своей записи</p></div><span><svg class="ext" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M3 2h7v7"/></svg></span></a>
     </div>

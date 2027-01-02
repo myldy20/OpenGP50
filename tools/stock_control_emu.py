@@ -566,7 +566,8 @@ def gp50_guard_script(andes, elf, probe=()):
     reset_loop = next(a for a, f in spins.items() if f != "probe_variant")   # the system reset's spin (main.c)
 
     stubs = "".join(f"break *{name}\ncommands\n  silent\n  set $r0 = 0\n  set $pc = $lp\n  continue\nend\n"
-                    for name in ("dsp_link_init", "gp5_adc_init", "gp5_tick_setup", "gp5_flash_service", "gp5_blit", "fw_draw", "dsp_link_send"))
+                    for name in ("dsp_link_init", "gp5_adc_init", "gp5_tick_setup", "gp5_flash_service", "gp5_blit", "fw_draw", "dsp_link_send")
+                    if name in symbols)
 
     def inject(payload):
         events = midi_events(payload)
@@ -710,7 +711,38 @@ printf "FEED before=%d after=%d\n", $fed, *(unsigned int *)0x40020014
     query = bytes.fromhex("7e1a")
     script.append(boot("reflashed", request=query, ms=6000))
     script.append(loop_until("$req == 2") + 'printf "QUERY1 trial=%d rec1=%#x\\n", boot_trial, gp5_bootrec[1]\n')
-    script.append(loop_until("boot_trial == 0") + 'set $req = 1\n' + loop_until("$req == 2")
+    if "brk50_poll" in symbols:
+        # First allow the legacy auto-confirm path to run with a valid query and NO DSP.
+        # Then model the two inputs of the compiled policy and UART responses, not a full board.
+        script.append(loop_until("1") + r"""
+printf "NOAUTO trial=%d rec1=%#x\n", boot_trial, gp5_bootrec[1]
+set $polln = 0
+break *brk50_poll
+commands
+  silent
+  set $polln = $polln + 1
+  set gSysTick = 6000 + 250 * $polln
+  set $r0 = 1
+  set $r1 = ($polln >= 7) * 0x2000
+  continue
+end
+break *dsp_link_query
+commands
+  silent
+  set {unsigned int} $r3 = 0x187f11
+  set {unsigned int} ($r3+4) = 0x344b5242
+  set {unsigned int} ($r3+8) = $polln * 172
+  set {unsigned int} ($r3+12) = 0
+  set {unsigned int} ($r3+16) = 0
+  set {unsigned int} ($r3+20) = 1 + 2 * ($polln >= 6)
+  set $r0 = 24
+  set $pc = $lp
+  continue
+end
+""" + loop_until("boot_trial == 0 || $polln > 16") + 'printf "POLL count=%d\\n", $polln\n')
+    else:
+        script.append(loop_until("boot_trial == 0"))
+    script.append('set $req = 1\n' + loop_until("$req == 2")
                   + 'printf "CONFIRMED trial=%d rec0=%#x rec1=%#x wdg_off=%d until=%u\\n", boot_trial, gp5_bootrec[0], '
                   'gp5_bootrec[1], *(unsigned int *)0x4002000c == 1, gp5_wdg_until\n')
     script.append(boot("confirmed"))
@@ -784,10 +816,14 @@ def gp50_guard(andes, elf):
     }
     wrong = [label for label, want in expected.items()
              if any(boots.get(label, {}).get(key) != value for key, value in want.items())]
+    explicit = "NOAUTO trial=" in script
+    if explicit and ("NOAUTO trial=1 rec1=0xffffffff" not in trace or "POLL count=15" not in trace):
+        wrong.append("Lab 04 manual confirmation")
     if wrong or "FEED before=1 after=0" not in trace or "CONFIRMED trial=0 rec0=0xfffffffe rec1=0 wdg_off=1 until=0" not in trace:
         raise ValueError(f"boot guard: unexpected {wrong or 'watchdog feed or confirmation'}\n" + "\n".join(
-            line for line in trace if line.startswith(("BOOT", "FEED", "CONFIRMED"))))
-    print("GP-50 boot guard: three trial starts, then update mode at start-up until reflashed; confirmed by 7E 1A; "
+            line for line in trace if line.startswith(("BOOT", "FEED", "NOAUTO", "POLL", "CONFIRMED"))))
+    policy = "7E 1A stays on trial, simulated DSP and SAVE confirm" if explicit else "confirmed by 7E 1A"
+    print(f"GP-50 boot guard: three trial starts, then update mode at start-up until reflashed; {policy}; "
           "11 6F restarts and hands over without using a trial; the tick feeds the watchdog only until its deadline")
 
 
@@ -807,6 +843,19 @@ set {{unsigned int}} 0x40026034 = 1
 set {{unsigned int}} 0x40032034 = 1
 set {{unsigned int}} 0x40010000 = 0x8000
 set {{unsigned int}} 0x40010030 = 0x10
+break *flash_op
+commands
+  silent
+  if $r0 == 4 && $r3 == 4 && $r1 == (unsigned int)&gp5_bootrec[0]
+    set {{unsigned int}} $r1 = *(unsigned int *)$r1 & *(unsigned int *)$r2
+  else
+    printf "Unexpected flash operation before USB\n"
+    quit 1
+  end
+  set $r0 = 0
+  set $pc = $lp
+  continue
+end
 tbreak *gp5_delay_ms
 commands
   silent

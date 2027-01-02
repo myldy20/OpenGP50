@@ -69,7 +69,7 @@ class OfflineReplay(unittest.TestCase):
             replay.flash.image_sections(htfw.read_blob(path))
         andes = os.getenv("GP50_ANDES_BIN")
         result = replay.roundtrip(path, Path(andes) if andes else None)
-        self.assertEqual(result["forward"]["frames"], 5532)
+        self.assertEqual(result["forward"]["frames"], 5537)
         self.assertEqual(result["restore"]["frames"], 77670)
         self.assertEqual(result["matchedSections"], 5)
         self.assertFalse(result["physicalRestoreVerified"])

@@ -7,7 +7,7 @@ const $ = id => document.getElementById(id);
 const fmt = n => n.toLocaleString('ru-RU');
 const hex = n => n.toString(16).padStart(4,'0').toUpperCase();
 let current, generation=0, running=false;
-const report={version:3, hardwareWrite:false};
+const report={version:4, hardwareWrite:false};
 
 function message(id,text,style='') {
   $(id).textContent=text;
@@ -21,13 +21,13 @@ async function readLab() {
   let bytes;
   if ($('embedded-example')) {
     const fixture=Uint8Array.from(atob($('embedded-example').textContent),c=>c.charCodeAt(0));
-    bytes=await inflate(fixture,'gzip',105036);
+    bytes=await inflate(fixture,'gzip',105132);
   } else {
     const response=await fetch('./brk50.fixture.gz');
     if (!response.ok) throw new Error('Пример не загрузился. Обновите страницу.');
     const data=new Uint8Array(await response.arrayBuffer());
     // Some static site hosts apply Content-Encoding: gzip to .gz resources.
-    bytes=data[0]===0x1f ? await inflate(data,'gzip',105036) : data;
+    bytes=data[0]===0x1f ? await inflate(data,'gzip',105132) : data;
   }
   const image=await inspect(bytes);
   if (image.hash!==LAB) throw new Error('Файл примера не совпадает со сборкой BRK50.');
@@ -161,7 +161,7 @@ function recordMode(mode) {
   message('usb',{
     stock:'Получен ответ штатной программы. Можно сохранить копию пресетов.',
     loader:'Ответил загрузчик GP-50. Команды обновления не отправлялись.',
-    'open-port':'Обнаружен порт Open FW. Запрос не отправлялся, чтобы не подтверждать пробный запуск.'
+    'open-port':'Обнаружен порт Open FW. Запрос отключён из-за автоподтверждения в старых сборках.'
   }[mode],'good');
 }
 

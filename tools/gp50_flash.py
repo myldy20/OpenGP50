@@ -347,6 +347,8 @@ def act(parser, args):
                 say(f"{NAMES[kind]}: validated {len(data):,} bytes")
             if args.action in ("check", "check-stock"):
                 return 0
+            if args.action == "flash" and b"BRK50-lab04\0" in dict(sections)[0x62]:
+                raise Problem("Lab 04 needs the 1.1.0 bench and physical SAVE. This tool only restores 1.0.5.")
         if not sys.platform.startswith("linux"):
             raise Problem("GP-50 loader access requires Linux ALSA raw MIDI")
         devices = endpoints(LOADER_USB)

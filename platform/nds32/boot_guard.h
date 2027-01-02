@@ -16,5 +16,5 @@ extern int boot_trial;                /* this start is on trial: confirm it or t
 
 int boot_guard_start(void);           /* at start-up: 1 = go to update mode instead of starting this app */
 unsigned boot_guard_tries(void);
-void boot_guard_confirm(void);
+int boot_guard_confirm(void);        /* success only after the complete word reads back */
 #endif

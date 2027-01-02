@@ -85,6 +85,9 @@ static void scan(unsigned s, uint32_t id, int any, rec_t *best, uint32_t *top_se
 
 unsigned gp5_store_load(uint32_t id, void *dst, unsigned max)
 {
+#ifdef BRK50_TRIAL
+    return 0;    /* Always start with the lab defaults, even after another Open FW. */
+#endif
     rec_t r = { 0, 0, 0, 0 };
     uint32_t top = 0xFFFFFFFFu;
     unsigned end, i, n;

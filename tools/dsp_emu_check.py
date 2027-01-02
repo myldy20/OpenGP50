@@ -41,6 +41,7 @@ def main():
     ap.add_argument("--gp5-usb-link", action="store_true",
                     help="test the GP-5 passthrough's ordinary 64-word SPI receive buffer")
     codecs = ap.add_mutually_exclusive_group()
+    ap.add_argument("--brk50-trial", action="store_true", help="check Lab 04 digital path evidence and health reply")
     codecs.add_argument("--codec-nack", action="store_true", help="simulate both GP-50 codecs missing")
     codecs.add_argument("--codec-26-nack", action="store_true", help="simulate NACKs from GP-50 wire address 0x26")
     codecs.add_argument("--codec-26-ready", type=float, metavar="MS",
@@ -174,6 +175,25 @@ def main():
         check("processes audio blocks", st(13) > blocks0, f"{st(13) - blocks0} blocks")
         check("outputs are not silent for a tone", max(map(abs, outl)) > 0 and max(map(abs, outr)) > 0,
               f"peak L {max(map(abs, outl)) / 2 ** 31:.3f} R {max(map(abs, outr)) / 2 ** 31:.3f}")
+    if a.brk50_trial:
+        def health():
+            data = send(bytes.fromhex("117f0400"))
+            if len(data) != 28 or data[0] != crc8(data[4:]):
+                raise ValueError("invalid Lab 04 health reply " + data.hex())
+            cmd, tag, count, late, err, paths = struct.unpack_from("<6I", data, 4)
+            check("Lab 04 header", (cmd, tag) == (0x187f11, 0x344b5242))
+            return count, err, paths
+        first, err, paths = health()
+        if a.codec_nack or a.codec_26_nack:
+            check("reports codec error", err & 1023 == (1023 if a.codec_nack else 511))
+        else:
+            check("only dry path observed", first and not err and paths == 1, str((first,err,paths)))
+            send(struct.pack("<HHIi", 0x7F10, 12, 0, 1))
+            run(3_000_000)
+            second, err, paths = health()
+            check("Twin observed and audio advancing", second > first and not err and paths == 3, str((second,err,paths)))
+            send(bytes.fromhex("01100c000000000000000000"))
+            check("reports muted gain", health()[1] & 0x20000)
     if a.capture:
         def capture(src, n, tap, shift=0):
             for at in range(0, len(src), 28):

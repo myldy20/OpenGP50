@@ -31,6 +31,9 @@ void gp5_store_tidy(void);
 #include "proto.h"
 #if BOARD_BOOT_GUARD
 #include "boot_guard.h"
+#ifdef BRK50_TRIAL
+#include "brk50_trial.h"
+#endif
 #else
 #define boot_guard_start() 0
 #endif
@@ -683,6 +686,9 @@ static void monitor(void)
      * first moments play the DSP's defaults, or the guitar dry. Unmuted once nothing is left to send after the DSP's
      * start-up, or AUDIO_WAIT_MS after it at the latest; the DSP then fades in. */
     int audio_on = 0;
+#ifdef BRK50_TRIAL
+    unsigned settings_ok = 1;
+#endif
     uint32_t audio_wait = 0;
     unsigned knob = 0, lstep = ~0u, knob_reads = 0;
     int dsp_show = 0, host_asked, status = 0;
@@ -703,7 +709,7 @@ static void monitor(void)
     enc_lab = (gp5_reg_get(GP5_GPIO_B_IN) >> 2) & 3;
     __nds32__mtsr(1u, NDS32_SR_PFM_CTL);             /* performance counter 0 counts cycles (the load report) */
     __nds32__isb();
-#if BOARD_HAS_FILES
+#if BOARD_HAS_FILES && !defined(BRK50_TRIAL)
     gp5_storage_claim();                             /* gp5_files.c: storage belongs to this firmware (0.5) */
 #endif
     if (!BOARD_VOLUME_KNOB) api_knob = knob_value();
@@ -733,9 +739,13 @@ static void monitor(void)
 
     for (;;) {
 #if BOARD_BOOT_GUARD
-        if (boot_trial) {                            /* unconfirmed after a minute: let the watchdog end the trial */
+        if (boot_trial) {
+#ifdef BRK50_TRIAL
+            if (gp5_ms() < BRK50_TRIAL_MS) gp5_wdg_until = gp5_ms() + 2000;
+#else
             if (gp5_ms() < 60000) gp5_wdg_until = gp5_ms() + 2000;
-            if (gp5_ms() >= 5000 && proto_frames) { gp5_wdg_disable(); gp5_wdg_until = 0; boot_guard_confirm(); }
+            if (gp5_ms() >= 5000 && proto_frames && boot_guard_confirm()) { gp5_wdg_disable(); gp5_wdg_until = 0; }
+#endif
         }
 #endif
         {   static uint32_t c_prev;                  /* the main loop's longest pass (7E 14) */
@@ -766,6 +776,11 @@ static void monitor(void)
             r = proto_feed(mbuf + i);
             if (r == PROTO_TO_LOADER) restart_to_loader();
             if (r == PROTO_DSP) {
+#ifdef BRK50_TRIAL
+                /* No flash writes, raw DSP bridge, capture or parameter edits over SysEx. */
+                if (!(proto_req_len == 2 && (proto_req[1] == 0x1a || proto_req[1] == 0x14)) &&
+                    !(proto_req_len == 4 && proto_req[1] == 0x16)) continue;
+#endif
                 if (proto_req[1] == 0x00) { host_asked = 1; asked_port = (uint8_t)port; }
                 else host_dsp_cmd();
 #ifdef GP50_LOADER_PROBE
@@ -859,6 +874,9 @@ static void monitor(void)
                 pl[0] = 0x10; pl[1] = 0x7F; pl[2] = 12; pl[3] = 0;
                 for (i = 0; i < 4; i++) { pl[4 + i] = (uint8_t)(id >> (8 * i)); pl[8 + i] = (uint8_t)(val >> (8 * i)); }
                 dsp_link_raw(pl, sizeof pl, rep, sizeof rep, 100, &st);
+#ifdef BRK50_TRIAL
+                if (st != 0x14) settings_ok = 0;
+#endif
 #if BOARD_PWM_LEDS
                 if (st == 0x14 && id < 32) fx_startup_acked |= 1u << id;
 #endif
@@ -870,17 +888,22 @@ static void monitor(void)
                 else gp5_log("sound on");
             }
             if (!audio_on && (int32_t)(gp5_ms() - audio_wait) >= 0) {
+#ifdef BRK50_TRIAL
+                settings_ok = 0;
+#endif
                 audio_on = 1;
                 board_sound_on();
                 gp5_log("sound on after %u ms: the firmware still had settings to send", (unsigned)AUDIO_WAIT_MS);
             }
         }
 
+#ifndef BRK50_TRIAL
 #ifdef GP5_HAS_PARAMS
         gp5_params_poll();                               /* saves the sound 2 s after the last change */
 #endif
         gp5_store_tidy();                                /* 1.1: the store's spare sector erased ahead of time, */
         gp5_flash_service(FLASH_SLICE_US);               /* in the background: a slice a pass */
+#endif
         {   static uint32_t wait_logged;                 /* the longest an interrupt waited for the flash: logged when it grows */
             uint32_t w = gp5_flash_wait_worst / GP5_CTL_MHZ;
             if (w > wait_logged + 20u) { wait_logged = w; gp5_log("flash: an interrupt waited at most %u us (%u windows)", (unsigned)w, (unsigned)gp5_flash_windows); }
@@ -908,6 +931,12 @@ static void monitor(void)
          * the bounce cannot add a second press (or cancel the first); a change that outlasts it is taken then. */
         foot = board_foot(a, b); para = board_para(a, b);
         board_dispatch();
+#ifdef BRK50_TRIAL
+        if (boot_trial)
+            brk50_poll(audio_on && settings_ok && dsp_ver == 0x00010000u &&
+                       dsp_ctl_step == DSP_CTL_DONE && !dsp_ctl_naks && !dsp_irq_off,
+                       (uint16_t)~gp50_control_input);
+#endif
         if (foot != lfoot && (int32_t)(gp5_ms() - foot_quiet) >= 0) {
             midi_send(foot ? 0x90 : 0x80, 60, foot ? 100 : 0);
             api_foot(foot);
@@ -982,6 +1011,9 @@ int main(void)
         loader_handover();                       /* the host asked for update mode before this restart, or a new app failed */
     }
     gp5_stage = 3;
+#ifdef BRK50_TRIAL
+    if (boot_trial) gp5_wdg_enable_1s();  /* cover display init too, before the tick runs */
+#endif
 
     gp5_spim_clear_int();
     gp5_spim_init();
@@ -994,6 +1026,9 @@ int main(void)
     gp5_stage = 6;
 
     board_panel_ready();
+#ifdef BRK50_TRIAL
+    if (boot_trial) gp5_wdg_feed();
+#endif
     backlight(0);                                /* the logo fades in: about 0.6 s, eased for the eye */
     for (unsigned n = 1; n <= 50; n++) {
         gp5_backlight_duty(n * n / 25);
@@ -1002,7 +1037,14 @@ int main(void)
     gp5_stage = 7;
 
 #ifndef GP5_BLUETOOTH
+#ifdef BRK50_TRIAL
+    if (boot_trial) gp5_wdg_feed();
+    delay_ms(450);
+    if (boot_trial) gp5_wdg_feed();
+    delay_ms(450);
+#else
     delay_ms(900);                               /* 1.5 s in all, as before */
+#endif
 #endif
 
     __nds32__mtsr(0, NDS32_SR_INT_MASK2);        /* nothing enabled but what we enable below, whatever the loader left */

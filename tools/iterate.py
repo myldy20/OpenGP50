@@ -76,6 +76,8 @@ def run(image, usb, clock, say):
 
     sections = flash.candidate(image)
     built, board, sha = identity(dict(sections)[0x62])
+    if sha == "BRK50-lab04":
+        raise Problem("Lab 04 requires physical SAVE and cannot be confirmed by an unattended run")
     if board != BOARD:
         raise Problem(f"image is for {board!r}, not {BOARD!r}")
     say(f"image: {board}, build {sha} of {time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(built))} UTC")

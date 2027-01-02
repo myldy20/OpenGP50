@@ -6,6 +6,7 @@
 #include <string.h>
 
 static uint32_t rec[64];
+static int fail;
 static int cut_bits = -1;            /* power cut: the next program clears only these bits of its word */
 #define BOOTREC_WORD(i) (rec[i])
 #define BOOTREC_ADDR(i) ((uint32_t)(i))
@@ -14,6 +15,7 @@ int gp5_flash_program(uint32_t addr, const uint32_t *src, unsigned len)
 {
     uint32_t clear = ~*src;
     assert(addr < 64 && len == 4);
+    if (fail) return -1;
     if (cut_bits >= 0) { clear &= (uint32_t)cut_bits; cut_bits = -1; }
     rec[addr] &= ~clear;
     return 0;
@@ -35,19 +37,34 @@ int main(void)
 
     memset(rec, 0xFF, sizeof rec);                                                  /* reflashed */
     assert(!boot_guard_start() && boot_trial);
-    boot_guard_confirm();
+    assert(boot_guard_confirm());
+    assert(!boot_guard_confirm());
     assert(!boot_trial);
     for (int i = 0; i < 10; i++) assert(!boot_guard_start() && !boot_trial);     /* confirmed: never counted again */
 
     memset(rec, 0xFF, sizeof rec);
     cut_bits = 0;                                                                   /* cut before the bit cleared */
-    assert(!boot_guard_start());
+    assert(boot_guard_start() && !boot_trial);
     assert(boots_until_loader() == BOOT_TRIALS);                                   /* one trial more, no more */
 
     memset(rec, 0xFF, sizeof rec);
     assert(!boot_guard_start());
     cut_bits = 0x10;                                                                /* a cut confirmation */
-    boot_guard_confirm();
-    assert(!boot_guard_start() && !boot_trial);
+    assert(!boot_guard_confirm() && boot_trial);
+    assert(boot_guard_start() && !boot_trial);
+    memset(rec, 0xFF, sizeof rec);
+    fail = 1;
+    assert(boot_guard_start() && !boot_trial);
+    fail = 0;
+    assert(!boot_guard_start());
+    fail = 1;
+    assert(!boot_guard_confirm() && boot_trial);
+    fail = 0;
+    assert(!boot_guard_start() && boot_guard_tries() == 2);
+    rec[0] &= ~(1u << 8);
+    assert(boot_guard_start() && !boot_trial);
+    rec[0] = 0xFFFFFFFFu;
+    rec[1] = 0;
+    assert(boot_guard_start() && !boot_trial);
     return 0;
 }

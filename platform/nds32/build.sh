@@ -25,6 +25,7 @@ if [ "${GP50_BOARD:-0}" = 1 ]; then
   LF="-Wl,--mno-ex9"
   BOARD="$APP/board_gp50.c"
   if [ -f "$FW/firmware_logo.h" ]; then CF="$CF -DGP50_FIRMWARE_LOGO"; fi
+  if [ -f "$FW/../brk50_trial.h" ]; then CF="$CF -DBRK50_TRIAL"; fi
   # Allow a stable printable label for reproducible lab builds. Other targets retain the Git revision.
   if [ -n "${GP50_BUILD_TAG:-}" ]; then
     [[ $GP50_BUILD_TAG =~ ^[A-Za-z0-9._-]{1,13}$ ]] || { echo "invalid GP50_BUILD_TAG" >&2; exit 1; }

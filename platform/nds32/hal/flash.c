@@ -183,8 +183,13 @@ static int (*volatile flash_op_ptr)(unsigned, uint32_t, const uint32_t *, unsign
 
 static int in_store(uint32_t addr, unsigned len)
 {
+#ifdef BRK50_TRIAL
+    /* Stock 1.1.0 code extends into the Open FW journal. No store writes or erases in this build. */
+    return 0;
+#else
     return addr >= GP5_FLASH_AREA && len <= GP5_FLASH_AREA_SIZE &&
            addr - GP5_FLASH_AREA <= GP5_FLASH_AREA_SIZE - len;
+#endif
 }
 
 static void forget_cached(uint32_t addr, unsigned len)       /* the data cache may still hold the old bytes */
@@ -248,6 +253,9 @@ int gp5_flash_erase(uint32_t addr)
 extern const uint32_t gp5_bootrec[64];
 static int in_bootrec(uint32_t addr, unsigned len)        /* the app's own trial record (boot_guard.c): program only */
 {
+#ifdef BRK50_TRIAL
+    return len == 4 && (addr == (uint32_t)&gp5_bootrec[0] || addr == (uint32_t)&gp5_bootrec[1]);
+#endif
 #ifdef GP50_LOADER_PROBE
     extern const uint32_t probe_log[1024];
     if (addr >= (uint32_t)probe_log && len <= sizeof probe_log && addr - (uint32_t)probe_log <= sizeof probe_log - len) return 1;
