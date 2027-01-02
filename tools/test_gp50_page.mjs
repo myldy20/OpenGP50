@@ -388,45 +388,54 @@ test('bench rejects ambiguous USB, changed device, GP-5, stock or Open FW before
   for (const modify of [f=>f.usb.getDevices=async()=>[{...f.device}], f=>f.input.state='disconnected',
     f=>f.usb.dispatchEvent(Object.assign(new Event('disconnect'),{device:f.device}))]) {
     const f=pedalRig(t),session=await f.open();modify(f);
-    await assert.rejects(session.write(image,'install',()=>{}));
+    await assert.rejects(session.write({...image,hash:V110},'restore',()=>{}));
     assert.equal(f.sent.length,1);
   }
 });
 test('bench rehashes before sending, and rejects 1.0.5 or crossed actions',async t=>{
   const image=await inspect(raw.slice());
-  for (const [value,action] of [[image,'restore'],[{...image,hash:V105},'restore'],[image,'install']]) {
+  for (const [value,action] of [[image,'restore'],[{...image,hash:V105},'restore'],[image,'install'],[{...image,hash:V110},'install'],[{...image,hash:V110},'restore']]) {
     const f=pedalRig(t),session=await f.open();
-    if(action==='install')image.sections[0].data[1024]^=1;
     await assert.rejects(session.write(value,action,()=>{}));
     assert.equal(f.sent.length,1);
   }
 });
-test('bench stops on timeout, NAK, wrong state, malformed ACK or disconnect. No retry',async t=>{
+test('the retired build cannot send even a session start or be selected on the recovery page',async t=>{
+  const html=readFileSync(new URL('docs/gp50/lab04.html',root),'utf8');
+  const js=readFileSync(new URL('docs/gp50/lab04.mjs',root),'utf8');
+  assert.doesNotMatch(html,/id="install"/);
+  assert.doesNotMatch(js,/brk50\.fixture|['"]install['"]/);
+  const f=pedalRig(t),session=await f.open();
+  await assert.rejects(session.write(await inspect(raw),'install',()=>{}),/отключена/);
+  assert.equal(f.sent.length,1);
+  assert.ok(f.input.closed && f.output.closed);
+});
+test('bench stops on timeout, NAK, wrong state, malformed ACK or disconnect. No retry',{skip:!process.env.GP50_110},async t=>{
   fastTransfer(t);
-  const image=await inspect(raw);
-  for (const [n,response] of [[2,stock],[3,hex('f00b0b000100000003010400080003f7')],[4,false],[7,stock],[8,'lost'],[5538,false]]) {
+  const image=await inspect(new Uint8Array(readFileSync(process.env.GP50_110)));
+  for (const [n,response] of [[2,stock],[3,hex('f00b0b000100000003010400080003f7')],[4,false],[7,stock],[8,'lost'],[77671,false]]) {
     const f=pedalRig(t,(rig,i)=>{
       if(i!==n)return;
       if(response!=='lost')return response;
       rig.input.state='disconnected';rig.access.dispatchEvent(new Event('statechange'));return false;
     });
     const session=await f.open();
-    await assert.rejects(session.write(image,'install',()=>{}));
+    await assert.rejects(session.write(image,'restore',()=>{}));
     assert.equal(f.sent.length,n);
     assert.ok(f.input.closed && f.output.closed);
-    await assert.rejects(session.write(image,'install',()=>{}));
+    await assert.rejects(session.write(image,'restore',()=>{}));
     assert.equal(f.sent.length,n);
   }
 });
-for (const action of ['install','restore']) test('bench '+action+' transmits only the byte-exact approved packets',
-  {skip:action==='restore'&&!process.env.GP50_110},async t=>{
+test('bench restore transmits only the byte-exact approved packets',
+  {skip:!process.env.GP50_110},async t=>{
     fastTransfer(t);
-    const image=await inspect(action==='install'?raw:new Uint8Array(readFileSync(process.env.GP50_110)));
+    const image=await inspect(new Uint8Array(readFileSync(process.env.GP50_110)));
     const f=pedalRig(t),session=await f.open();
     assert.equal(f.sent.length,1); // status only until the deliberate action
-    const summary=await session.write(image,action,()=>{});
+    const summary=await session.write(image,'restore',()=>{});
     assert.deepEqual(summary,await rehearse(image));
     assert.equal(await digest(Buffer.from(f.sent.slice(1).join(''),'hex')),summary.hash);
-    assert.equal(f.sent.length,1+(action==='install'?5537:77670));
+    assert.equal(f.sent.length,1+77670);
     assert.ok(f.input.closed && f.output.closed);
   });

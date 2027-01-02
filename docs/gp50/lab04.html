@@ -6,10 +6,10 @@
 <meta name="theme-color" content="#0c1116">
 <meta name="color-scheme" content="dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>BRK50 · Lab 04 для GP-50</title>
+<title>GP-50 · Возврат на 1.1.0</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="bench.css">
-<script type="module" src="lab04.mjs"></script>
+<script type="module" src="lab04.mjs?restore=1"></script>
 </head>
 <body>
 <header><nav>
@@ -20,63 +20,46 @@
 <main>
   <section class="intro">
     <div class="eyebrow"><span class="led"></span> VALETON GP-50 <span class="sep">/</span> LAB 04</div>
-    <h1>Первый запуск BRK50</h1>
-    <p>Для педали с заводской 1.1.0. Работает локально в настольном Chrome. Файлы остаются на компьютере.</p>
+    <h1>Возврат на 1.1.0</h1>
+    <p>Установка Lab 04 отключена после перезагрузок на заставке. Эта страница восстанавливает две программы GP-50. Откройте её в настольном Chrome.</p>
   </section>
   <noscript>Включите JavaScript для проверки файлов.</noscript>
   <div class="columns">
     <div class="left">
       <section class="box bank">
         <div class="title"><h2>1. Подготовка</h2><span class="tag" id="step">БЕЗ ЗАПИСИ</span></div>
-        <div class="choice">
-          <button id="install" aria-pressed="true">Установка Lab 04</button>
-          <button id="restore" aria-pressed="false">Возврат на 1.1.0</button>
-        </div>
-        <p id="purpose">Программы DSP и контроллера будут заменены. Подготовьте <a href="https://www.valeton.net/wpfd_file/gp-50-firmware-v1-1-0-zip%EF%BC%88compatible-with-computer-software-v2-1-0-and-mobile-software-v2-1-0%EF%BC%89/" target="_blank" rel="noopener noreferrer">заводской архив 1.1.0</a> для возврата.</p>
-        <p id="return-note" hidden>Только для возврата с BRK50 на исходную 1.1.0. Две программы будут перезаписаны. Если затронуты данные, может потребоваться полное восстановление через Valeton Suite.</p>
+        <p>Если журнал установки ещё открыт, сохраните JSON. Когда передача закончилась, закройте остальные вкладки прошиватора и Valeton Suite.</p>
+        <p>Используйте <a href="https://www.valeton.net/wpfd_file/gp-50-firmware-v1-1-0-zip%EF%BC%88compatible-with-computer-software-v2-1-0-and-mobile-software-v2-1-0%EF%BC%89/" target="_blank" rel="noopener noreferrer">оригинальный архив Valeton</a> для GP-50. Копия пресетов для возврата не нужна.</p>
         <label>Прошивка Valeton 1.1.0<input id="stock" type="file" accept=".bin,.zip"></label>
-        <label id="copy">Копия 100 пресетов OpenGP50<input id="bank" type="file" accept=".zip"></label>
         <div class="bank-actions"><button id="prepare" class="primary">Проверить файлы</button></div>
         <p id="files-msg" role="status"></p>
-        <div id="preflight" hidden>
-          <p>Закройте Valeton Suite, другие вкладки OpenGP50 и MIDI-приложения. Оставьте одну GP-50 в обычном режиме. Сверим версию и каждый сохранённый слот с ZIP.</p>
-          <button id="read">Сверить педаль с копией</button>
-          <p id="read-msg" role="status"></p>
-        </div>
       </section>
       <section class="box bank" id="connect">
         <h2>2. Загрузчик</h2>
-        <p id="loader-hint">Сначала проверьте файлы и педаль. Вход в загрузчик выполняется вручную.</p>
+        <p id="loader-hint">Сначала проверьте файл. Если загрузчик уже работает устойчиво, оставьте педаль подключённой.</p>
         <button id="loader" disabled>Выбрать USB-загрузчик</button>
         <p id="loader-msg" role="status"></p>
       </section>
       <section class="box bank" id="danger" hidden>
         <div class="title"><h2>3. Запись на педаль</h2><span class="tag">СТИРАНИЕ</span></div>
         <p id="target"></p>
-        <label class="tick"><input type="checkbox" id="ready">Подключена только моя GP-50 с исходной 1.1.0. Питание 9 В стабильно, громкость убрана, компьютер не перейдёт в сон.</label>
-        <label class="tick"><input type="checkbox" id="risk"><span id="warning">Копии и исходники IR и моделей у меня есть. Понимаю риск потери данных и отказа педали.</span></label>
+        <label class="tick"><input type="checkbox" id="ready">Подключена только моя GP-50. Загрузчик работает без перезапусков. Питание 9 В стабильно, громкость убрана, компьютер не перейдёт в сон.</label>
+        <label class="tick"><input type="checkbox" id="risk"><span>До установки BRK50 на этой педали была 1.1.0. Понимаю риск перезаписи двух программ и потери данных.</span></label>
         <label>Для записи введите <strong id="phrase"></strong><input type="text" id="confirm" autocomplete="off" spellcheck="false"></label>
         <button class="destructive" id="write" disabled>Записать</button>
         <progress id="progress" hidden></progress>
         <p id="write-msg" role="status"></p>
-        <button id="again" hidden>Подготовить возврат без записи</button>
       </section>
     </div>
     <div class="right">
       <aside class="help"><div>
-        <strong>Экспериментальная прошивка</strong>
-        <p>На железе установка и откат ещё не проверены. Возможны потеря пресетов и неработающая педаль. После трёх неудачных стартов код пытается открыть загрузчик. Заводская прошивка сама не вернётся.</p>
+        <strong>Если перезагружается сам загрузчик, остановитесь</strong>
+        <p>Не начинайте запись при нестабильной связи. Во время передачи не отключайте питание и USB. При ошибке сохраните JSON. Не повторяйте запись вслепую.</p>
       </div></aside>
-      <section class="box bank" id="hear">
-        <h2>На проверку 90 секунд</h2>
-        <div class="device"><img src="trial.png" width="160" height="128" alt="Экран BRK50 в эмуляторе. P1 Twin, байпас, T1, DSP CHECK, осталось 90 секунд"></div>
-        <p>Гитара напрямую, выход L/Mono на тихий монитор. Сначала без петли Ampero. Поднимайте громкость понемногу.</p>
-        <ol>
-          <li><b>PLAY BYP</b> · сыграйте в байпасе.</li>
-          <li><b>A + TWIN</b> · нажмите A и ещё раз сыграйте. Должен появиться звук Twin.</li>
-          <li><b>SAVE 2s</b> · если оба режима слышны и всё стабильно, зажмите только SAVE до <b>BOOT OK</b>.</li>
-        </ol>
-        <p>Если звука нет, слышен треск или висит DSP CHECK, уберите громкость и не нажимайте SAVE. Изменения пресетов живут до выключения.</p>
+      <section class="box bank">
+        <h2>Что вернётся</h2>
+        <p>Инструмент отправит заводские программы DSP и контроллера. Пресеты, IR и модели в этот поток не входят. Сохранность данных не гарантирована.</p>
+        <p>После перезапуска проверьте версию, звук на малой громкости и свои пресеты. При проблемах с запуском не делайте Factory Reset.</p>
       </section>
       <section class="box bank">
         <h2>Журнал проверки</h2>

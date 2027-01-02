@@ -1,7 +1,7 @@
-// Experimental two-program transfer for one GP-50 in its factory loader.
+// Factory 1.1.0 recovery only for one GP-50 in its factory loader.
 // Not imported by the checker or OpenGP50.html. No loader entry, automatic
 // retries, arbitrary images, raw packet input, or boot confirmation.
-import {LAB,V110,digest} from './container.mjs';
+import {V110,digest} from './container.mjs';
 import {candidates,crc8,decodeFrame,parseStatus,statusQuery,verifiedPackets,withStockReader} from './protocol.mjs';
 import {storeZip,versionRecord} from './backup.mjs';
 
@@ -141,10 +141,10 @@ export async function bindLoader(usb,device,access) {
     need(!used && !busy,'Сеанс уже использован.');
     used=busy=true;
     try {
-      need((action==='install' && image.hash===LAB) || (action==='restore' && image.hash===V110),
-           'Образ не совпадает с выбранным действием.');
+      need(action==='restore' && image.hash===V110,
+           'Установка Lab 04 отключена. Разрешён только возврат на Valeton 1.1.0.');
       // Rebuild and hash the complete immutable-by-ownership transcript immediately before use.
-      const {packets,summary}=await verifiedPackets(image);
+      const {packets,summary}=await verifiedPackets({hash:V110,sections:image.sections});
       await verifyUSB();
       for(let i=0;i<packets.length;i++) {
         const packet=packets[i];

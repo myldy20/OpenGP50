@@ -227,9 +227,7 @@ were zero during the check, and the guitar output was silent.
 
 ### Experimental update package
 
-The following instructions are for the upstream 1.0.5 rig. For BRK50 Lab 04
-on a stock GP-50 1.1.0 use the [separate bench guide](lab04.md). Lab 04
-requires physical confirmation and rejects the legacy unattended installer.
+The following instructions are for the upstream 1.0.5 rig. Lab 04 has been withdrawn after resets at the logo. For GP-50 units originally running 1.1.0, see [recovery](lab04.md).
 
 ```sh
 platform/build_firmware.sh --gp50-package tremolo build/GP-50_tremolo-experimental.bin
